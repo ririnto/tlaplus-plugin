@@ -414,6 +414,12 @@ try {
           await approval.invoke("platforms", 1);
           approval.setRegistry(registryState(names.slice(0, -1)));
           await approval.invoke("platforms");
+          assert.equal(
+            readRecords(
+              path.join(approval.artifacts, "npm-release-checks.log")
+            ).at(-1),
+            "true"
+          );
           await approval.invoke("promote", 1);
           assert.deepEqual(approval.calls("npm", "dist-tag"), []);
         };
@@ -424,6 +430,12 @@ try {
             WRONG_INTEGRITY: main
           });
           assert.match(stderr, /does not have the release tarball integrity/u);
+          assert.equal(
+            readRecords(
+              path.join(integrity.artifacts, "npm-release-checks.log")
+            ).at(-1),
+            "false"
+          );
           assert.deepEqual(integrity.calls("npm", "dist-tag"), []);
           await integrity.invoke("release", 1);
           assert.deepEqual(integrity.calls("gh"), []);
