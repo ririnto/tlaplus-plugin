@@ -23,6 +23,7 @@ stem=${stem/\//-}
 registry=https://registry.npmjs.org
 manifest="$root/npm-release/manifest.json"
 submissions="$root/npm-stage/submissions.ndjson"
+check_log="$root/npm-release-checks.log"
 
 add_tarball() {
   local name=$1 prefix=$2 tarball packed integrity shasum
@@ -35,7 +36,7 @@ add_tarball() {
     jq -ce --arg name "$name" --arg version "$version" 'select(.name == $name and .version == $version)'); then
     fail "Expected $name@$version in $tarball"
   fi
-  if [ "$name" = "$main" ] && ! jq -e --argjson deps "$dependencies" '.optionalDependencies == $deps' <<<"$packed" >/dev/null; then
+  if [ "$name" = "$main" ] && ! jq -e --argjson deps "$dependencies" '.optionalDependencies == $deps' <<<"$packed" >>"$check_log"; then
     fail "Expected all platform dependencies at $version in $tarball"
   fi
   integrity=$(openssl dgst -sha512 -binary "$root/$tarball" | openssl base64 -A)
@@ -128,7 +129,7 @@ if ! jq -es --argjson manifest "$expected" '
   | ($submitted | map({name, tarball, integrity, shasum})) == $manifest.packages
     and ($submitted | all(.version == $manifest.version and (.stageId | type == "string")))
     and ($submitted | map(.stageId) | unique | length) == ($manifest.packages | length)
-' "$submissions" >/dev/null; then
+' "$submissions" >>"$check_log"; then
   fail "Expected a confirmed submission for every package in the release manifest"
 fi
 
@@ -146,7 +147,7 @@ check_aliases() {
       else . == null or . == $version or ((date // error("Unrecognized release version")) < ($version | date))
       end
     ))
-  ' <<<"$tags" >/dev/null; then
+  ' <<<"$tags" >>"$check_log"; then
     printf '%s\n' "$tags" >&2
     fail "Cannot use $name@$version with these consumer tags (expected $requirements)"
   fi
@@ -160,11 +161,11 @@ check_registry() {
       break
     fi
     tags=$(read_tags "$name")
-    if ! jq -e --arg tag "$holding_tag" --arg version "$version" '.[$tag] == $version' <<<"$tags" >/dev/null; then
+    if ! jq -e --arg tag "$holding_tag" --arg version "$version" '.[$tag] == $version' <<<"$tags" >>"$check_log"; then
       fail "$name@$version is not visible under $holding_tag"
     fi
     integrity=$(npm view "$name@$version" dist.integrity --json --registry "$registry" --prefer-online)
-    if ! jq -e --argjson expected "$pkg" '. == $expected.integrity' <<<"$integrity" >/dev/null; then
+    if ! jq -e --argjson expected "$pkg" '. == $expected.integrity' <<<"$integrity" >>"$check_log"; then
       fail "$name@$version does not have the release tarball integrity on npm"
     fi
     check_aliases "$name" "$tags" "$requirements"
