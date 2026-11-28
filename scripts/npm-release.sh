@@ -106,16 +106,19 @@ if [ "$mode" = stage ]; then
         | .stageId | strings | select(test("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"))' <<<"$output"); then
         jq -c --arg version "$version" --arg stageId "$stage_id" \
           '. + {version:$version,state:"submitted",stageId:$stageId}' <<<"$pkg" | tee -a "$submissions"
-        continue
+        reason=
+      else
+        reason="npm exited successfully without a matching stage receipt"
       fi
-      reason="npm exited successfully without a matching stage receipt"
     else
       reason="npm exited $?"
     fi
-    jq -c --arg version "$version" --arg reason "$reason" \
-      '. + {version:$version,state:"unconfirmed",reason:$reason}' <<<"$pkg" | tee -a "$submissions"
-    printf '%s\n' "$output" >&2
-    fail "$name@$version unconfirmed ($reason). Later packages were not attempted. Reconcile with npm stage list before retrying."
+    if [ -n "$reason" ]; then
+      jq -c --arg version "$version" --arg reason "$reason" \
+        '. + {version:$version,state:"unconfirmed",reason:$reason}' <<<"$pkg" | tee -a "$submissions"
+      printf '%s\n' "$output" >&2
+      fail "$name@$version unconfirmed ($reason). Later packages were not attempted. Reconcile with npm stage list before retrying."
+    fi
   done <<<"$packages"
   exit
 fi
