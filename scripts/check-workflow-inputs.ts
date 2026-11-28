@@ -401,40 +401,40 @@ const collectInputUses = (
     let sameRevision = true;
     for (const stepNode of steps.items) {
       const step = resolve(stepNode);
-      if (!isMap(step)) {
-        sameRevision = false;
-        continue;
-      }
-      const uses = field(step, "uses");
-      const withField = field(step, "with");
-      const inputs = resolve(withField?.value);
-      const reference =
-        runnerScalar(resolve(uses?.value)) ?? "(unresolved action)";
-      if (isMap(inputs) && withField) {
-        let defaults = approvedActions.get(reference)?.inputs ?? null;
-        if (sameRevision && reference.startsWith("./")) {
-          defaults = readLocal(reference);
+      if (isMap(step)) {
+        const uses = field(step, "uses");
+        const withField = field(step, "with");
+        const inputs = resolve(withField?.value);
+        const reference =
+          runnerScalar(resolve(uses?.value)) ?? "(unresolved action)";
+        if (isMap(inputs) && withField) {
+          let defaults = approvedActions.get(reference)?.inputs ?? null;
+          if (sameRevision && reference.startsWith("./")) {
+            defaults = readLocal(reference);
+          }
+          const nodes = [
+            ...owners,
+            stepNode,
+            withField.key,
+            withField.value
+          ].filter(isNode);
+          const mappingAlias =
+            [...owners, stepNode, withField.value].find(isAlias) ?? null;
+          const group = groups.get(inputs) ?? [];
+          group.push({ defaults, mappingAlias, nodes, reference });
+          groups.set(inputs, group);
         }
-        const nodes = [
-          ...owners,
-          stepNode,
-          withField.key,
-          withField.value
-        ].filter(isNode);
-        const mappingAlias =
-          [...owners, stepNode, withField.value].find(isAlias) ?? null;
-        const group = groups.get(inputs) ?? [];
-        group.push({ defaults, mappingAlias, nodes, reference });
-        groups.set(inputs, group);
-      }
-      if (uses || field(step, "run")) {
-        sameRevision &&=
-          reference === "actions/checkout@v7" &&
-          (!withField ||
-            (isMap(inputs) &&
-              !["repository", "ref", "path"].some((name) =>
-                field(inputs, name)
-              )));
+        if (uses || field(step, "run")) {
+          sameRevision &&=
+            reference === "actions/checkout@v7" &&
+            (!withField ||
+              (isMap(inputs) &&
+                !["repository", "ref", "path"].some((name) =>
+                  field(inputs, name)
+                )));
+        }
+      } else {
+        sameRevision = false;
       }
     }
   };
@@ -531,27 +531,26 @@ const checkWorkflow = (file: string): void => {
           "Preserve the anchor and its consumers when editing the input.";
       }
       const id = `${locateNode(reportAt)}: R35 ${use.reference} ${input} [${category}]`;
-      if (emitted.has(id)) {
-        continue;
-      }
-      emitted.add(id);
+      if (!emitted.has(id)) {
+        emitted.add(id);
 
-      const details =
-        category === "omit"
-          ? [...anchors]
-              .filter(
-                ({ definition }) => definition === key || definition === value
-              )
-              .map(describeAnchor)
-          : usedAnchors.map(describeAnchor);
-      if (shared) {
-        const actionRefs = new Set(group.map(({ reference }) => reference));
-        details.unshift(`Consumers: ${[...actionRefs].join(", ")}.`);
+        const details =
+          category === "omit"
+            ? [...anchors]
+                .filter(
+                  ({ definition }) => definition === key || definition === value
+                )
+                .map(describeAnchor)
+            : usedAnchors.map(describeAnchor);
+        if (shared) {
+          const actionRefs = new Set(group.map(({ reference }) => reference));
+          details.unshift(`Consumers: ${[...actionRefs].join(", ")}.`);
+        }
+        process.stderr.write(
+          `${id} Matches documented default ${JSON.stringify(literal)}. ${[guidance, ...details].join(" ")}\n`
+        );
+        process.exitCode = 1;
       }
-      process.stderr.write(
-        `${id} Matches documented default ${JSON.stringify(literal)}. ${[guidance, ...details].join(" ")}\n`
-      );
-      process.exitCode = 1;
     }
   };
 
