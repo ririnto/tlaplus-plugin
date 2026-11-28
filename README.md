@@ -70,7 +70,9 @@ Only run trusted specifications and worker options.
 
 ### Install the editor plugin from a checkout
 
-The editor plugins run `tlaplus-mcp` when it is on `PATH`. If it is absent, they run `npx -y @tlaplus-mcp/tlaplus-mcp`.
+Claude Code and Cursor run the bundled [`mcp.ts`](mcp.ts) with Node.js 24 or later.
+Codex uses the inline launcher in [`mcp.json`](mcp.json).
+Both launchers run `tlaplus-mcp` with no arguments when it is on `PATH`. If it is absent, they run `npx -y @tlaplus-mcp/tlaplus-mcp`.
 
 From the checkout root, run the command for your editor.
 
@@ -80,7 +82,7 @@ codex plugin marketplace add .
 codex plugin add tlaplus-plugin@tlaplus-plugin
 ```
 
-For Cursor, copy `.cursor-plugin/` and `mcp.json` into `~/.cursor/plugins/local/tlaplus-plugin/` and reload the window.
+For Cursor, copy `.cursor-plugin/` and `mcp.ts` into `~/.cursor/plugins/local/tlaplus-plugin/` and reload the window.
 
 ## Tools and references
 
