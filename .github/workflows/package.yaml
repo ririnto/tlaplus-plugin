@@ -53,7 +53,7 @@ jobs:
           else
             pnpm exec playwright install --with-deps chromium
           fi
-          pnpm run test:viewer
+          pnpm test:viewer
   native-package:
     name: Native package (${{ matrix.platform }})
     needs: platforms
@@ -138,7 +138,7 @@ jobs:
           }
       - name: Lint with Ultracite
         if: ${{ !matrix.alpine_container }}
-        run: pnpm run check:ultracite
+        run: pnpm check:ultracite
       - name: Inspect the packaged GNU ELF
         if: matrix.inspect_gnu_elf
         shell: bash
@@ -214,7 +214,7 @@ jobs:
               manager=$(node -p "require(\"./package.json\").packageManager")
               run_pnpm install --frozen-lockfile
               npm test
-              run_pnpm run check:ultracite
+              run_pnpm check:ultracite
               readelf -lW npm/tlaplus-server | grep -F "Requesting program interpreter: /lib/ld-musl-"
               readelf -dW npm/tlaplus-server
               if readelf --version-info -W npm/tlaplus-server | grep -Fq "GLIBC_"; then
