@@ -232,7 +232,7 @@ try {
           ? "The release workflow uses a POSIX Bash runner"
           : false
     },
-    () => {
+    async () => {
       before(async () => {
         paths.push(
           ...(await finishAll(
@@ -291,7 +291,7 @@ try {
         );
       });
 
-      void test("stages the exact eight npm pack tarballs with release-specific tags", async () => {
+      await test("stages the exact eight npm pack tarballs with release-specific tags", async () => {
         const { artifacts, calls, invoke, stageRecords } = scenario();
         assert.deepEqual(
           manifest.packages.map((pkg) => pkg.name),
@@ -341,7 +341,7 @@ try {
         );
       });
 
-      void test("preflight rejects a missing, duplicate, or wrong-identity tarball", async () => {
+      await test("preflight rejects a missing, duplicate, or wrong-identity tarball", async () => {
         const { artifacts, calls, invoke } = scenario();
         const first = path.join(artifacts, paths[0]);
         const original = readFileSync(first);
@@ -360,7 +360,7 @@ try {
         assert.deepEqual(calls("npm", "stage"), []);
       });
 
-      void test("preserves confirmed receipts and does not retry after a partial failure", async () => {
+      await test("preserves confirmed receipts and does not retry after a partial failure", async () => {
         const { calls, invoke, stageRecords } = scenario();
         const { stderr: unsupportedNpm } = await invoke("stage", 1, {
           FIXTURE_NPM_VERSION: "11.14.0"
@@ -385,7 +385,7 @@ try {
         assert.match(incompleteStage, /confirmed submission/u);
       });
 
-      void test("flags an npm response without a matching stage ID as unconfirmed", async () => {
+      await test("flags an npm response without a matching stage ID as unconfirmed", async () => {
         const { calls, invoke, stageRecords } = scenario();
         const { stderr } = await invoke("stage", 1, {
           WRONG_RECEIPT: names[0]
@@ -396,7 +396,7 @@ try {
         assert.equal(calls("npm", "stage", "publish").length, 1);
       });
 
-      void test("requires approvals, exact integrity, both dist-tags, and a consumer smoke before creating the GitHub Release", async () => {
+      await test("requires approvals, exact integrity, both dist-tags, and a consumer smoke before creating the GitHub Release", async () => {
         const { artifacts, calls, invoke, setRegistry } = scenario();
         await invoke("stage");
         const approval = scenario();
@@ -500,7 +500,7 @@ try {
         ]);
       });
 
-      void test("an older approval cannot move either consumer alias", async () => {
+      await test("an older approval cannot move either consumer alias", async () => {
         const { calls, invoke, setRegistry, workspace } = scenario();
         await invoke("stage");
         /** @param alias Dist-tag to protect. */
@@ -522,7 +522,7 @@ try {
         assert.deepEqual(calls("npm", "dist-tag"), []);
       });
 
-      void test("blocks another promotion or finalization during an alias write", async () => {
+      await test("blocks another promotion or finalization during an alias write", async () => {
         const { artifacts, calls, invoke, setRegistry, workspace } = scenario();
         await invoke("stage");
         setRegistry(registryState());
