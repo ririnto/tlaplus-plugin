@@ -462,109 +462,108 @@ const checkWorkflow = (file: string): void => {
       process.stderr.write(`${file}: ${error.message}\n`);
     }
     process.exitCode = 1;
-    return;
-  }
-  if (workflow.directives?.yaml.version === "1.1") {
-    return;
-  }
-
-  const syntax = workflowSyntax(workflow, contents);
-  let local: ReturnType<typeof localDefaults> | undefined;
-  const groups = collectInputUses(workflow, syntax, (reference) => {
-    if (local === undefined) {
-      local = localDefaults(file, contents);
-    }
-    return local?.(reference) ?? null;
-  });
-
-  const location = (offset: number) => {
-    const { line, col } = lineCounter.linePos(offset);
-    return `${file}:${line}:${col}`;
-  };
-  const locateNode = (node: Node) => location(node.range?.[0] ?? 0);
-  const describeAnchor = ({ aliases, name, offset }: Anchor): string =>
-    aliases.length === 0
-      ? `Anchor &${name} leaves with the removed line.`
-      : `Anchor &${name} at ${location(offset)} has alias uses at ${aliases.map(locateNode).join(", ")}.`;
-
-  const report = (
-    key: Node,
-    value: unknown,
-    input: string,
-    literal: string,
-    group: readonly InputUse[]
-  ): void => {
-    const name = input.toLowerCase();
-    const equal = group.filter(({ defaults }) => defaults?.[name] === literal);
-    const shared = equal.length !== group.length;
-    const emitted = new Set<string>();
-    for (const use of equal) {
-      const anchors = new Set(
-        [...use.nodes, key, value]
-          .filter(isNode)
-          .map((node) => syntax.byNode.get(node))
-          .filter((anchor) => anchor !== undefined)
-      );
-      const usedAnchors = [...anchors].filter(
-        ({ aliases }) => aliases.length > 0
-      );
-      let category = "omit";
-      if (isAlias(value)) {
-        category = "hand-edit";
-      } else if (shared) {
-        category = "shared-definition";
-      } else if (usedAnchors.length > 0) {
-        category = "hand-edit";
+  } else if (workflow.directives?.yaml.version !== "1.1") {
+    const syntax = workflowSyntax(workflow, contents);
+    let local: ReturnType<typeof localDefaults> | undefined;
+    const groups = collectInputUses(workflow, syntax, (reference) => {
+      if (local === undefined) {
+        local = localDefaults(file, contents);
       }
+      return local?.(reference) ?? null;
+    });
 
-      let reportAt = key;
-      let guidance = "Omit the redundant input.";
-      if (use.mappingAlias) {
-        reportAt = use.mappingAlias;
-        guidance = `Detach this step's mapping at the alias use and leave the shared definition at ${locateNode(key)}.`;
-      } else if (isAlias(value)) {
-        reportAt = value;
-        guidance =
-          "Edit the input at this alias use and preserve the anchor and its other consumers.";
-      } else if (category !== "omit") {
-        guidance =
-          "Preserve the anchor and its consumers when editing the input.";
-      }
-      const id = `${locateNode(reportAt)}: R35 ${use.reference} ${input} [${category}]`;
-      if (!emitted.has(id)) {
-        emitted.add(id);
+    const location = (offset: number) => {
+      const { line, col } = lineCounter.linePos(offset);
+      return `${file}:${line}:${col}`;
+    };
+    const locateNode = (node: Node) => location(node.range?.[0] ?? 0);
+    const describeAnchor = ({ aliases, name, offset }: Anchor): string =>
+      aliases.length === 0
+        ? `Anchor &${name} leaves with the removed line.`
+        : `Anchor &${name} at ${location(offset)} has alias uses at ${aliases.map(locateNode).join(", ")}.`;
 
-        const details =
-          category === "omit"
-            ? [...anchors]
-                .filter(
-                  ({ definition }) => definition === key || definition === value
-                )
-                .map(describeAnchor)
-            : usedAnchors.map(describeAnchor);
-        if (shared) {
-          const actionRefs = new Set(group.map(({ reference }) => reference));
-          details.unshift(`Consumers: ${[...actionRefs].join(", ")}.`);
-        }
-        process.stderr.write(
-          `${id} Matches documented default ${JSON.stringify(literal)}. ${[guidance, ...details].join(" ")}\n`
+    const report = (
+      key: Node,
+      value: unknown,
+      input: string,
+      literal: string,
+      group: readonly InputUse[]
+    ): void => {
+      const name = input.toLowerCase();
+      const equal = group.filter(
+        ({ defaults }) => defaults?.[name] === literal
+      );
+      const shared = equal.length !== group.length;
+      const emitted = new Set<string>();
+      for (const use of equal) {
+        const anchors = new Set(
+          [...use.nodes, key, value]
+            .filter(isNode)
+            .map((node) => syntax.byNode.get(node))
+            .filter((anchor) => anchor !== undefined)
         );
-        process.exitCode = 1;
-      }
-    }
-  };
+        const usedAnchors = [...anchors].filter(
+          ({ aliases }) => aliases.length > 0
+        );
+        let category = "omit";
+        if (isAlias(value)) {
+          category = "hand-edit";
+        } else if (shared) {
+          category = "shared-definition";
+        } else if (usedAnchors.length > 0) {
+          category = "hand-edit";
+        }
 
-  for (const [mapping, group] of groups) {
-    for (const { key, value } of mapping.items) {
-      const input = syntax.resolve(key);
-      const literal = runnerScalar(syntax.resolve(value));
-      if (
-        isNode(key) &&
-        isScalar(input) &&
-        typeof input.value === "string" &&
-        literal !== null
-      ) {
-        report(key, value, input.value, literal, group);
+        let reportAt = key;
+        let guidance = "Omit the redundant input.";
+        if (use.mappingAlias) {
+          reportAt = use.mappingAlias;
+          guidance = `Detach this step's mapping at the alias use and leave the shared definition at ${locateNode(key)}.`;
+        } else if (isAlias(value)) {
+          reportAt = value;
+          guidance =
+            "Edit the input at this alias use and preserve the anchor and its other consumers.";
+        } else if (category !== "omit") {
+          guidance =
+            "Preserve the anchor and its consumers when editing the input.";
+        }
+        const id = `${locateNode(reportAt)}: R35 ${use.reference} ${input} [${category}]`;
+        if (!emitted.has(id)) {
+          emitted.add(id);
+
+          const details =
+            category === "omit"
+              ? [...anchors]
+                  .filter(
+                    ({ definition }) =>
+                      definition === key || definition === value
+                  )
+                  .map(describeAnchor)
+              : usedAnchors.map(describeAnchor);
+          if (shared) {
+            const actionRefs = new Set(group.map(({ reference }) => reference));
+            details.unshift(`Consumers: ${[...actionRefs].join(", ")}.`);
+          }
+          process.stderr.write(
+            `${id} Matches documented default ${JSON.stringify(literal)}. ${[guidance, ...details].join(" ")}\n`
+          );
+          process.exitCode = 1;
+        }
+      }
+    };
+
+    for (const [mapping, group] of groups) {
+      for (const { key, value } of mapping.items) {
+        const input = syntax.resolve(key);
+        const literal = runnerScalar(syntax.resolve(value));
+        if (
+          isNode(key) &&
+          isScalar(input) &&
+          typeof input.value === "string" &&
+          literal !== null
+        ) {
+          report(key, value, input.value, literal, group);
+        }
       }
     }
   }
