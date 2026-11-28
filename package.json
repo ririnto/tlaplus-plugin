@@ -26,17 +26,19 @@
     "check:test": "npm run test:consumer --",
     "check:test-release": "node --test tests/npm-release.test.ts",
     "check:typescript": "tsc",
-    "check:ultracite": "ultracite check && run-p lint:workflows test:workflows",
+    "check:ultracite": "run-s --node-run lint:ultracite \"verify:workflows -- {@}\" --",
     "fix": "run-p fix:*",
     "fix:markdownlint-cli2": "markdownlint-cli2 --fix",
     "fix:ultracite": "ultracite fix",
+    "lint:ultracite": "ultracite check",
     "lint:workflows": "node scripts/check-workflow-inputs.ts",
     "prepack": "npm run build",
     "prepare": "husky",
     "test:viewer": "node --test tests/behavior-viewer.test.ts",
     "test": "npm run check:typescript && npm run test:consumer --",
     "test:consumer": "npm run check:plugin && node tests/consumer-package.ts",
-    "test:workflows": "node --test tests/workflow-inputs.test.ts"
+    "test:workflows": "node --test tests/workflow-inputs.test.ts",
+    "verify:workflows": "run-p lint:workflows test:workflows"
   },
   "devDependencies": {
     "@types/node": "catalog:",
