@@ -183,6 +183,9 @@ class InstalledPackageIT : FunSpec({
                 state.findAll(behavior).map { it.groupValues[1].toInt() }.toList() shouldBe (1..requested).toList()
                 value.findAll(behavior).map { it.groupValues[1].toInt() }.toList() shouldBe List(requested) { it % 3 }
             }
+            errorText(client.tool(EXPLORE, options + ("behaviorLength" to 2_147_483_648L))) shouldBe
+                "MCP error -32602: Input validation error: Invalid arguments for tool $EXPLORE: " +
+                "Too big: expected int to be <=2147483647 at behaviorLength"
             val failed = execution(client.tool(EXPLORE, options + mapOf(
                 "behaviorLength" to 7, "cfgFile" to invalid.absolutePathString()
             )), failed = true)
