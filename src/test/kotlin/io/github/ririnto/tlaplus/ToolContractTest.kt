@@ -10,14 +10,19 @@ class ToolContractTest : FunSpec({
     val file = Path("a model", "Model.tla").toAbsolutePath().toString()
     val input = mapOf("fileName" to file)
 
-    test("only explore accepts the declared positive safe integer depth") {
+    test("only explore accepts a positive depth within TLC's integer range") {
         Tool.EXPLORE.input(input + ("behaviorLength" to 7.0)).depth shouldBe 7L
+        Tool.EXPLORE.input(input + ("behaviorLength" to 2_147_483_647)).depth shouldBe 2_147_483_647L
         Tool.SMOKE.input(input + ("behaviorLength" to 7)).depth shouldBe 100L
         Tool.EXPLORE.input(input).depth shouldBe 100L
         shouldThrow<IllegalArgumentException> {
-            Tool.EXPLORE.input(input + ("behaviorLength" to 9007199254740992L))
+            Tool.EXPLORE.input(input + ("behaviorLength" to 2_147_483_648L))
         }.message shouldBe "MCP error -32602: Input validation error: Invalid arguments for tool tlaplus_mcp_tlc_explore: " +
-            "Too big: expected int to be <=9007199254740991 at behaviorLength"
+            "Too big: expected int to be <=2147483647 at behaviorLength"
+        shouldThrow<IllegalArgumentException> {
+            Tool.EXPLORE.input(input + ("behaviorLength" to 0))
+        }.message shouldBe "MCP error -32602: Input validation error: Invalid arguments for tool tlaplus_mcp_tlc_explore: " +
+            "Too small: expected number to be >0 at behaviorLength"
     }
 
     test("validation preserves the errors for missing, relative and invalid inputs") {

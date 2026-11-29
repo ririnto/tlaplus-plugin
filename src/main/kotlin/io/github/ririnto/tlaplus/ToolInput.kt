@@ -1,6 +1,5 @@
 package io.github.ririnto.tlaplus
 
-import io.github.ririnto.tlaplus.ToolInput.Companion.MAX_SAFE_INTEGER
 import java.math.BigDecimal
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
@@ -30,7 +29,7 @@ internal enum class Tool(
                     put("extraJavaOpts", strings)
                 }
                 if (this@Tool == EXPLORE) {
-                    put("behaviorLength", mapOf("type" to "integer", "exclusiveMinimum" to 0, "maximum" to MAX_SAFE_INTEGER))
+                    put("behaviorLength", mapOf("type" to "integer", "exclusiveMinimum" to 0, "maximum" to Int.MAX_VALUE))
                 }
             }
         return mapOf(
@@ -76,15 +75,7 @@ internal data class ToolInput(
     val javaOptions: List<String>,
     val depth: Long
 ) {
-    /**
-     * Shares platform and numeric input rules with the schema and tool runner.
-     */
     companion object {
-        /**
-         * Largest integer accepted for JavaScript-safe numeric input.
-         */
-        internal const val MAX_SAFE_INTEGER: Long = 9007199254740991L
-
         /**
          * Records whether paths and process exits follow Windows conventions.
          */
@@ -163,8 +154,7 @@ private class Arguments(
         val value = BigDecimal(input.toString()).stripTrailingZeros()
         when {
             value.scale() > 0 -> errors += "Invalid input: expected int, received number at $key"
-            value > BigDecimal.valueOf(MAX_SAFE_INTEGER) -> errors += "Too big: expected int to be <=${MAX_SAFE_INTEGER} at $key"
-            value < BigDecimal.valueOf(-MAX_SAFE_INTEGER) -> errors += "Too small: expected int to be >=${-MAX_SAFE_INTEGER} at $key"
+            value > BigDecimal.valueOf(Int.MAX_VALUE.toLong()) -> errors += "Too big: expected int to be <=${Int.MAX_VALUE} at $key"
             value.signum() <= 0 -> errors += "Too small: expected number to be >0 at $key"
             else -> return value.toLong()
         }
