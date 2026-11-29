@@ -14,7 +14,7 @@ jobs:
   package:
     name: Build and check release packages
     if: github.event_name == 'push'
-    uses: ./.github/workflows/package.yaml
+    uses: ./.github/workflows/package.yml
     with:
       release_tag: ${{ github.ref_name }}
   preflight:

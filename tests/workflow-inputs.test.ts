@@ -59,7 +59,7 @@ await test("R35 compares the defaults the runner receives and protects shared in
   writeFileSync(noJobs, "name: No jobs\n");
   writeFileSync(
     noSteps,
-    "jobs:\n  verify:\n    uses: ./.github/workflows/package.yaml\n"
+    "jobs:\n  verify:\n    uses: ./.github/workflows/package.yml\n"
   );
   const controls = `name: Workflow inputs
 on: push
