@@ -22,9 +22,7 @@ if (process.platform === "win32") {
     ],
     {
       ...options,
-      env: installed
-        ? { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" }
-        : process.env
+      env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" }
     }
   );
 } else {

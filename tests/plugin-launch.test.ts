@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { SpawnSyncReturns } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -19,7 +19,7 @@ await Promise.all(
       ["cursor", `\${CURSOR_PLUGIN_ROOT}`]
     ] as const
   ).map(async ([editor, pluginRoot]) => {
-    await test(`${editor} prefers the installed MCP command`, async (context) => {
+    await test(`${editor} launches the MCP command from PATH`, async (context) => {
       const { mcpServers: source } = await readManifest(
         path.join(root, `.${editor}-plugin/plugin.json`)
       );
@@ -56,10 +56,27 @@ await Promise.all(
           "process.exitCode = 23;\n"
       );
 
+      const bin = path.join(cwd, "bin");
+      mkdirSync(bin);
+      const windows = process.platform === "win32";
+      const environment = {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(
+            ([name]) =>
+              !windows ||
+              name.toUpperCase() !== "NODEFAULTCURRENTDIRECTORYINEXEPATH"
+          )
+        ),
+        PATH: bin,
+        installed: "fixture"
+      };
+      if (windows) {
+        writeFileSync(path.join(cwd, "npx.cmd"), "");
+      }
+
       for (const name of ["npx", "tlaplus-mcp"]) {
-        const windows = process.platform === "win32";
         writeFileSync(
-          path.join(cwd, windows ? `${name}.cmd` : name),
+          path.join(bin, windows ? `${name}.cmd` : name),
           windows
             ? `@"${process.execPath}" "${fixture}" ${name} %*\r\n`
             : `#!/bin/sh\nexec "${process.execPath}" "${fixture}" ${name} "$@"\n`,
@@ -73,7 +90,7 @@ await Promise.all(
           {
             cwd,
             encoding: "utf-8",
-            env: { ...process.env, PATH: cwd, installed: "fixture" },
+            env: environment,
             input: "MCP stdin\n",
             timeout: 5000
           }
