@@ -37,7 +37,7 @@ private val invalidRequest = mapOf(
 
 private class RequestBatch(val messages: List<JSONRPCMessage>)
 
-private object InvalidBatchMember : JSONRPCMessage {
+private object InvalidRequestFrame : JSONRPCMessage {
     override fun jsonrpc(): String = McpSchema.JSONRPC_VERSION
 }
 
@@ -66,11 +66,14 @@ private class CancellableSession(
     override fun handle(message: JSONRPCMessage): Mono<Void> = Mono.defer {
         when {
             message is JSONRPCNotification && message.method() == INVALID_FRAME -> {
-                val batch = message.params() as? RequestBatch
-                if (batch != null && transport.protocolVersion == BATCH_PROTOCOL_VERSION) {
-                    handleBatch(batch)
-                } else {
-                    Mono.empty()
+                when (val frame = message.params()) {
+                    InvalidRequestFrame -> transport.sendMessage(BatchReply(invalidRequest))
+                    is RequestBatch -> if (transport.protocolVersion == BATCH_PROTOCOL_VERSION) {
+                        handleBatch(frame)
+                    } else {
+                        Mono.empty()
+                    }
+                    else -> Mono.empty()
                 }
             }
             message is JSONRPCNotification && message.method() == CANCELLED -> {
@@ -94,7 +97,7 @@ private class CancellableSession(
         } else {
             val responses = ConcurrentLinkedQueue<Any>()
             Flux.fromIterable(batch.messages).flatMap { message ->
-                if (message === InvalidBatchMember) {
+                if (message === InvalidRequestFrame) {
                     responses.add(invalidRequest)
                     Mono.empty()
                 } else {
@@ -210,7 +213,12 @@ private class StdioJson(private val mapper: McpJsonMapper) : McpJsonMapper by ma
                     "params" to mapper.readValue(content, List::class.java)
                 ), type)
             } else {
-                mapper.readValue(content, type).takeIf { decode(it) != null }
+                val value = mapper.readValue(content, type)
+                when {
+                    decode(value) != null -> value
+                    value is Map<*, *> -> mapper.convertValue(mapOf("method" to INVALID_FRAME), type)
+                    else -> null
+                }
             }
         } catch (_: IOException) {
             null
@@ -221,11 +229,18 @@ private class StdioJson(private val mapper: McpJsonMapper) : McpJsonMapper by ma
     }
 
     override fun <T : Any?> convertValue(fromValue: Any?, type: Class<T>): T {
-        val batch = (fromValue as? Map<*, *>)
+        val frame = (fromValue as? Map<*, *>)
             ?.takeIf { it["method"] == INVALID_FRAME && !it.containsKey("jsonrpc") }
-            ?.get("params") as? List<*>
-        return if (batch != null && type == JSONRPCNotification::class.java) {
-            type.cast(JSONRPCNotification(INVALID_FRAME, RequestBatch(batch.map { decode(it) ?: InvalidBatchMember })))
+        return if (frame != null && type == JSONRPCNotification::class.java) {
+            val batch = frame["params"] as? List<*>
+            type.cast(JSONRPCNotification(
+                INVALID_FRAME,
+                if (batch == null) {
+                    InvalidRequestFrame
+                } else {
+                    RequestBatch(batch.map { decode(it) ?: InvalidRequestFrame })
+                }
+            ))
         } else {
             mapper.convertValue(fromValue, type)
         }
