@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "tlaplus-plugin",
-      "version": "2026.11.30-2",
+      "version": "2026.11.30-3",
       "source": "./",
       "description": "Parse TLA+ specifications, check models with TLC, and read TLA+ modeling guidance."
     }
