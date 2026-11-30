@@ -112,6 +112,22 @@ class InstalledPackageIT : FunSpec({
         }
     }
 
+    test("invalid objects receive an error while notifications and malformed JSON stay silent") {
+        withClient { client, _ ->
+            client.writeRaw(
+                """{"jsonrpc":"2.0","method":1,"params":"bar"}""" + "\n" +
+                    """{"jsonrpc":"2.0","id":"after-invalid","method":"ping"}""" + "\n"
+            )
+            client.readFrame() shouldBe
+                json.readTree("""{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}""")
+            client.readFrame() shouldBe json.readTree("""{"jsonrpc":"2.0","id":"after-invalid","result":{}}""")
+
+            client.notify("notifications/cancelled", mapOf("requestId" to "missing"))
+            client.writeRaw("{incomplete\n" + """{"jsonrpc":"2.0","id":"after-notification","method":"ping"}""" + "\n")
+            client.readFrame() shouldBe json.readTree("""{"jsonrpc":"2.0","id":"after-notification","result":{}}""")
+        }
+    }
+
     test("MCP 2025-03-26 groups batch replies and sends nothing for notification-only batches") {
         withClient(protocolVersion = "2025-03-26") { client, _ ->
             val notification = """{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"missing"}}"""
