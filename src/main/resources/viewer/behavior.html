@@ -466,8 +466,8 @@
           } else if (sharing && message.id === sharing.id && !message.method) {
             if (sharing.revision === revision) {
               status.textContent = message.error
-                ? "The host could not share the selected state."
-                : "Selected state shared with this thread.";
+                ? `The host could not share state ${sharing.state}.`
+                : `State ${sharing.state} shared with this thread.`;
             }
             sharing = null;
             share.disabled = false;
@@ -477,7 +477,7 @@
           if (share.hidden || sharing || !trace.length) {
             return;
           }
-          sharing = { id: ++sequence, revision };
+          sharing = { id: ++sequence, revision, state: selected + 1 };
           share.disabled = true;
           post({
             id: sharing.id,
@@ -488,7 +488,7 @@
                   type: "text",
                   text: JSON.stringify({
                     kind: kind.textContent,
-                    state: selected + 1,
+                    state: sharing.state,
                     variables: Object.fromEntries(trace[selected])
                   })
                 }
