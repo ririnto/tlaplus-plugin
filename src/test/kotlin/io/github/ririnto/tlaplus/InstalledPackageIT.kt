@@ -134,6 +134,18 @@ class InstalledPackageIT : FunSpec({
             val broken = client.tool(SANY, mapOf("fileName" to models.resolve("Broken.tla").absolutePathString()))
             val sanyFailure = execution(broken, failed = true)
             sanyFailure.path("stdout").asString().contains("Parse Error") shouldBe true
+
+            val diagnosticDirectory = Files.createDirectory(directory.resolve("Semantic errors"))
+            val diagnosticCounter = diagnosticDirectory.resolve(counter.fileName)
+            Files.copy(counter, diagnosticCounter)
+            success(client.tool(SANY, mapOf("fileName" to diagnosticCounter.absolutePathString())))
+                .path("stdout").asString() shouldContain "Semantic errors"
+
+            val semanticFailure = diagnosticDirectory.resolve("SemanticFailure.tla")
+            Files.writeString(semanticFailure, "---- MODULE SemanticFailure ----\nvalue == UnknownOperator\n====\n")
+            execution(client.tool(SANY, mapOf("fileName" to semanticFailure.absolutePathString())), failed = true)
+                .path("stdout").asString() shouldContain "Semantic errors:"
+
             execution(client.tool(SANY, mapOf("fileName" to counter.root.toString())), failed = true)
             if (ToolInput.isWindows) {
                 success(client.tool(SANY, mapOf("fileName" to counter.toString().drop(2))))

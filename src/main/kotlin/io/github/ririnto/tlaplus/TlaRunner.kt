@@ -28,7 +28,10 @@ private const val LIMIT = 2 * 1024 * 1024
 private const val TRACE_PREFIX = "behavior"
 private const val POSIX_SIGKILL_STATUS = 137
 private val ownedOption = Regex("^--?(simulate|modelcheck|workers|depth|metadir|cleanup|recover|help|h)(=|$)")
-private val sanyError = Regex("Parse Error|Semantic errors|Fatal errors|\\*{3} Errors:", RegexOption.IGNORE_CASE)
+private val sanyError = Regex(
+    """\n(?:\*{3}Parse Error\*{3}|Semantic errors[: ]|Fatal errors (?:in|while) |\*{3} Errors:)""",
+    RegexOption.IGNORE_CASE
+)
 
 internal data class Execution(
     val exitCode: Int?,
@@ -194,7 +197,7 @@ private fun capture(stream: InputStream, sany: Boolean): Captured {
     val text = StringBuilder()
     var truncated = false
     var diagnostic = false
-    var tail = ""
+    var tail = "\n"
     InputStreamReader(stream, Charsets.UTF_8).use { reader ->
         val buffer = CharArray(8192)
         while (true) {
