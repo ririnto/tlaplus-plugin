@@ -21,6 +21,7 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "check": "run-p check:*",
+    "check:markdown-rules": "node --test tests/no-box-drawing.test.ts tests/no-em-dash.test.ts",
     "check:markdownlint-cli2": "markdownlint-cli2",
     "check:plugin": "node --test tests/plugin-launch.test.ts",
     "check:test": "npm run test:consumer --",
