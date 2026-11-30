@@ -112,6 +112,42 @@ class InstalledPackageIT : FunSpec({
         }
     }
 
+    test("MCP 2025-03-26 groups batch replies and sends nothing for notification-only batches") {
+        withClient(protocolVersion = "2025-03-26") { client, _ ->
+            val notification = """{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"missing"}}"""
+            client.writeRaw(
+                """[{"jsonrpc":"2.0","id":17,"method":"ping"},""" +
+                    """{"jsonrpc":"2.0","id":"resources","method":"resources/list"},$notification]""" + "\n"
+            )
+            val batch = client.readFrame()
+            batch.isArray shouldBe true
+            batch.size() shouldBe 2
+            batch.single { it.path("id").isIntegralNumber && it.path("id").asInt() == 17 } shouldBe
+                json.readTree("""{"jsonrpc":"2.0","id":17,"result":{}}""")
+            val resources = batch.single { it.path("id").asString() == "resources" }.path("result").path("resources")
+            resources.any { it.path("uri").asString() == "tlaplus://knowledge/tlc-config-files.md" } shouldBe true
+
+            client.writeRaw("[$notification]\n" + """{"jsonrpc":"2.0","id":"after-batch","method":"ping"}""" + "\n")
+            client.readFrame() shouldBe json.readTree("""{"jsonrpc":"2.0","id":"after-batch","result":{}}""")
+        }
+    }
+
+    test("MCP 2025-03-26 reports invalid batch members without dropping a valid request") {
+        withClient(protocolVersion = "2025-03-26") { client, _ ->
+            val invalid = json.readTree("""{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}""")
+            client.writeRaw("[]\n")
+            client.readFrame() shouldBe invalid
+
+            client.writeRaw("""[false,{"jsonrpc":"2.0","id":19,"method":"ping"}]""" + "\n")
+            val batch = client.readFrame()
+            batch.isArray shouldBe true
+            batch.size() shouldBe 2
+            batch.single { it.path("id").isNull } shouldBe invalid
+            batch.single { it.path("id").isIntegralNumber && it.path("id").asInt() == 19 } shouldBe
+                json.readTree("""{"jsonrpc":"2.0","id":19,"result":{}}""")
+        }
+    }
+
     test("all four tools execute through stdio with their original success and error payloads") {
         withClient { client, directory ->
             val moduleDirectory = Files.createDirectory(directory.resolve("model with spaces"))
@@ -392,7 +428,10 @@ private class WireClient(root: Path, launch: Launch, viewerEnabled: Boolean) : A
                 process.inputReader(Charsets.UTF_8).useLines { lines ->
                     lines.forEach { line ->
                         val frame = json.readTree(line)
-                        check(frame.path("jsonrpc").asString() == "2.0") { "Non-JSON-RPC stdout line: $line" }
+                        check(
+                            if (frame.isArray) frame.all { it.path("jsonrpc").asString() == "2.0" }
+                            else frame.path("jsonrpc").asString() == "2.0"
+                        ) { "Non-JSON-RPC stdout line: $line" }
                         events.add(Result.success(frame))
                     }
                 }
@@ -445,6 +484,10 @@ private class WireClient(root: Path, launch: Launch, viewerEnabled: Boolean) : A
         writer.write(text)
         writer.flush()
     }
+
+    fun readFrame(): JsonNode = checkNotNull(events.poll(35, TimeUnit.SECONDS)) {
+        "No response frame. Server diagnostics: ${stderr.readText()}"
+    }.getOrThrow()
 
     fun result(id: String): JsonNode {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(35)
