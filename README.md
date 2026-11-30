@@ -9,7 +9,7 @@ Install Node.js 24 or later.
 Install `@tlaplus-mcp/tlaplus-mcp` to get the latest release from npm.
 The package pulls the native server binary for the current platform through `optionalDependencies`.
 
-Supported platforms
+The package supports these platforms.
 
 - Linux x64 and ARM64 with glibc (`-gnu`) or musl (`-musl`).
 - macOS x64 and ARM64.
@@ -21,8 +21,10 @@ The native package CI tests the glibc packages on Ubuntu 26.04 for x64 and Ubunt
 Older glibc systems must provide the interpreter, versioned symbols, and shared libraries recorded by those jobs.
 The musl jobs build and test both architectures on Alpine 3.24.
 
-Windows ARM64 (`win32-arm64`) is unsupported because Liberica Native Image Kit for JDK 25 is unavailable for that target.
-Add it to the release matrices only after a native ARM64 build passes the same Java-free consumer tests as the other platforms.
+> [!IMPORTANT]
+>
+> Liberica Native Image Kit for JDK 25 is unavailable for Windows ARM64 (`win32-arm64`), so the package cannot support that target.
+> Add Windows ARM64 to the release matrices only after a native build passes the same Java-free consumer tests as the other platforms.
 
 ```sh
 npm install @tlaplus-mcp/tlaplus-mcp
@@ -37,20 +39,20 @@ Use these configurations when `tlaplus-mcp` is on the MCP client's `PATH`.
 If it is absent, use `npx` as the command and `["-y", "@tlaplus-mcp/tlaplus-mcp"]` as the arguments.
 That command uses the package installed in the current npm project or resolves the latest release.
 
-Claude Code:
+In Claude Code, add the server from the terminal.
 
 ```sh
 claude mcp add tlaplus -- tlaplus-mcp
 ```
 
-Codex, in `~/.codex/config.toml`:
+For Codex, add the server to `~/.codex/config.toml`.
 
 ```toml
 [mcp_servers.tlaplus]
 command = "tlaplus-mcp"
 ```
 
-Cursor, in `~/.cursor/mcp.json`:
+For Cursor, add the server to `~/.cursor/mcp.json`.
 
 ```json
 {
@@ -63,16 +65,24 @@ Cursor, in `~/.cursor/mcp.json`:
 ```
 
 Use the same command and arguments in other stdio MCP clients.
-In an npm project you can instead set `command` to `node` with `node_modules/@tlaplus-mcp/tlaplus-mcp/dist/server.mjs`, or run the platform binary directly from `node_modules/@tlaplus-mcp/tlaplus-mcp-<platform>/tlaplus-server`.
+In an npm project, you can also launch the server in either of these ways.
+
+- Set `command` to `node` and pass `node_modules/@tlaplus-mcp/tlaplus-mcp/dist/server.mjs` as its argument.
+- Run the platform binary at `node_modules/@tlaplus-mcp/tlaplus-mcp-<platform>/tlaplus-server`.
+
 The executable includes the TLA+ standard modules and the knowledge base.
 The server writes JSON-RPC to stdout and its own diagnostics to stderr.
-Only run trusted specifications and worker options.
+
+> [!CAUTION]
+>
+> Only run trusted specifications and worker options.
 
 ### Install the editor plugin from a checkout
 
 Claude Code and Cursor run the bundled [`mcp.ts`](mcp.ts) with Node.js 24 or later.
 Codex uses the inline launcher in [`mcp.json`](mcp.json).
-Both launchers run `tlaplus-mcp` with no arguments when it is on `PATH`. If it is absent, they run `npx -y @tlaplus-mcp/tlaplus-mcp`.
+Both launchers run `tlaplus-mcp` with no arguments when it is on `PATH`.
+If `tlaplus-mcp` is absent, they run `npx -y @tlaplus-mcp/tlaplus-mcp`.
 
 From the checkout root, run the command for your editor.
 
@@ -94,7 +104,12 @@ For Cursor, copy `.cursor-plugin/` and `mcp.ts` into `~/.cursor/plugins/local/tl
 | `tlaplus_mcp_tlc_explore` | Return one bounded behavior, including its initial state and ordered variable values. |
 
 Pass an absolute `fileName`.
-TLC tools also accept an absolute `cfgFile`, plus `extraOpts` and `extraJavaOpts` as arrays of individual arguments.
+TLC tools also accept these fields.
+
+- `cfgFile`: absolute path to the configuration file.
+- `extraOpts`: array of individual TLC arguments.
+- `extraJavaOpts`: array of individual native runtime arguments.
+
 The `extraJavaOpts` field accepts native runtime options such as `-Xmx256m` and system properties such as `-Dkey=value`.
 Explore accepts a positive `behaviorLength` and defaults to 100.
 
@@ -123,7 +138,8 @@ Packing, the consumer test, and release staging use the npm CLI.
 
 `npm pack` builds the main package.
 `npm pack ./npm` builds the platform package from the `npm/` directory that the build creates.
-`npm test` packs both tarballs, installs them in a temporary project with Java removed from the consumer's `PATH`, and checks the shipped stdio entry point with Kotest.
+`npm test` packs both tarballs and installs them in a temporary project.
+It removes Java from the consumer's `PATH` and checks the shipped stdio entry point with Kotest.
 The consumer script explicitly selects `InstalledPackageIT` with Maven Surefire.
 The regular Kotlin contract tests under `src/test/kotlin/` do not replace the installed-package check.
 
@@ -146,4 +162,7 @@ The Git tag and GitHub release use the plugin version.
 The MCP server reports the package version in its initialize response.
 Follow the [npm release procedure](docs/npm-release.md) to approve the seven native packages, approve the main package, move the consumer dist-tags, and create the GitHub Release.
 
-[AgentSkills](https://github.com/tlaplus/AgentSkills) · [VS Code extension](https://github.com/tlaplus/vscode-tlaplus) · [TLA+ tools](https://github.com/tlaplus/tlaplus) · [Spring AI MCP Server Boot Starter](https://docs.spring.io/spring-ai/reference/api/mcp/mcp-server-boot-starter-docs.html)
+- [AgentSkills](https://github.com/tlaplus/AgentSkills)
+- [VS Code extension](https://github.com/tlaplus/vscode-tlaplus)
+- [TLA+ tools](https://github.com/tlaplus/tlaplus)
+- [Spring AI MCP Server Boot Starter](https://docs.spring.io/spring-ai/reference/api/mcp/mcp-server-boot-starter-docs.html)
