@@ -8,6 +8,11 @@ const { date, sequence } =
 if (date === undefined || sequence === undefined) {
   throw new Error("Expected a UTC release tag in yyyy.MM.dd-seq format");
 }
+if (
+  new Date(date.replaceAll(".", "-")).getUTCDate() !== Number(date.slice(-2))
+) {
+  throw new Error("Expected a real UTC calendar date in the release tag");
+}
 console.log(
   `${tlaVersion}-${date.split(".").map(Number).join(".")}.${sequence}`
 );
