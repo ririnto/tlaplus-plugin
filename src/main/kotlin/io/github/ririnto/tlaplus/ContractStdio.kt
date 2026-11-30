@@ -18,13 +18,32 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import reactor.core.publisher.Sinks
+import tools.jackson.databind.node.NullNode
 
 private const val INVALID_FRAME = "notifications/tlaplus-ignored-frame"
 private const val CANCELLED = "notifications/cancelled"
+private const val BATCH_PROTOCOL_VERSION = "2025-03-26"
 private const val TOOL_NOT_FOUND = "Tool not found: "
 private const val MAX_FRAME_BYTES = 10 * 1024 * 1024
+private val invalidRequest = mapOf(
+    "jsonrpc" to McpSchema.JSONRPC_VERSION,
+    "id" to NullNode.getInstance(),
+    "error" to JSONRPCResponse.JSONRPCError(McpSchema.ErrorCodes.INVALID_REQUEST, "Invalid Request")
+)
+
+private class RequestBatch(val messages: List<JSONRPCMessage>)
+
+private object InvalidBatchMember : JSONRPCMessage {
+    override fun jsonrpc(): String = McpSchema.JSONRPC_VERSION
+}
+
+private class BatchReply(val body: Any) : JSONRPCMessage {
+    override fun jsonrpc(): String = McpSchema.JSONRPC_VERSION
+}
 
 internal class ContractStdio(mapper: McpJsonMapper, output: OutputStream) :
     StdioServerTransportProvider(StdioJson(mapper), BoundedFrames(System.`in`), output) {
@@ -40,13 +59,20 @@ internal class ContractStdio(mapper: McpJsonMapper, output: OutputStream) :
 
 private class CancellableSession(
     private val session: McpServerSession,
-    transport: McpServerTransport
+    private val transport: ContractTransport
 ) : McpServerSession(session.id, Duration.ZERO, transport, { Mono.empty() }, emptyMap(), emptyMap()) {
     private val pending = ConcurrentHashMap<Any, Sinks.Empty<Void>>()
 
     override fun handle(message: JSONRPCMessage): Mono<Void> = Mono.defer {
         when {
-            message is JSONRPCNotification && message.method() == INVALID_FRAME -> Mono.empty()
+            message is JSONRPCNotification && message.method() == INVALID_FRAME -> {
+                val batch = message.params() as? RequestBatch
+                if (batch != null && transport.protocolVersion == BATCH_PROTOCOL_VERSION) {
+                    handleBatch(batch)
+                } else {
+                    Mono.empty()
+                }
+            }
             message is JSONRPCNotification && message.method() == CANCELLED -> {
                 val id = (message.params() as? Map<*, *>)?.get("requestId")
                 if (id != null) pending[id]?.tryEmitEmpty()
@@ -61,6 +87,27 @@ private class CancellableSession(
             else -> session.handle(message)
         }
     }
+
+    private fun handleBatch(batch: RequestBatch): Mono<Void> =
+        if (batch.messages.isEmpty()) {
+            transport.sendMessage(BatchReply(invalidRequest))
+        } else {
+            val responses = ConcurrentLinkedQueue<Any>()
+            Flux.fromIterable(batch.messages).flatMap { message ->
+                if (message === InvalidBatchMember) {
+                    responses.add(invalidRequest)
+                    Mono.empty()
+                } else {
+                    handle(message)
+                }
+            }.then(Mono.defer {
+                if (responses.isEmpty()) {
+                    Mono.empty()
+                } else {
+                    transport.sendMessage(BatchReply(responses.toList()))
+                }
+            }).contextWrite { it.put(BatchReply::class.java, responses) }
+        }
 
     override fun sendNotification(method: String, params: Any?): Mono<Void> =
         session.sendNotification(method, params)
@@ -77,23 +124,43 @@ private class CancellableSession(
 }
 
 private class ContractTransport(private val transport: McpServerTransport) : McpServerTransport by transport {
+    @Volatile
+    var protocolVersion: String? = null
+        private set
+
     override fun close() = transport.close()
 
-    override fun sendMessage(message: JSONRPCMessage): Mono<Void> {
-        if (message !is JSONRPCResponse) return transport.sendMessage(message)
+    override fun sendMessage(message: JSONRPCMessage): Mono<Void> = Mono.deferContextual { context ->
+        if (message is JSONRPCResponse) {
+            val compatible = compatibleResponse(message)
+            val responses = context.getOrEmpty<ConcurrentLinkedQueue<Any>>(BatchReply::class.java).orElse(null)
+            if (responses == null) {
+                transport.sendMessage(compatible)
+            } else {
+                responses.add(compatible)
+                Mono.empty()
+            }
+        } else {
+            transport.sendMessage(message)
+        }
+    }
 
+    private fun compatibleResponse(message: JSONRPCResponse): JSONRPCResponse {
         val result = message.result()
         val error = message.error()
         val data = error?.data() as? String
-        val compatible = when {
-            result is InitializeResult -> JSONRPCResponse.result(message.id(), mapOf(
-                "protocolVersion" to result.protocolVersion(),
-                "capabilities" to mapOf(
-                    "tools" to mapOf("listChanged" to result.capabilities().tools().listChanged()),
-                    "resources" to mapOf("listChanged" to result.capabilities().resources().listChanged())
-                ),
-                "serverInfo" to result.serverInfo()
-            ))
+        return when {
+            result is InitializeResult -> {
+                protocolVersion = result.protocolVersion()
+                JSONRPCResponse.result(message.id(), mapOf(
+                    "protocolVersion" to result.protocolVersion(),
+                    "capabilities" to mapOf(
+                        "tools" to mapOf("listChanged" to result.capabilities().tools().listChanged()),
+                        "resources" to mapOf("listChanged" to result.capabilities().resources().listChanged())
+                    ),
+                    "serverInfo" to result.serverInfo()
+                ))
+            }
             result is ListToolsResult -> {
                 val tools = result.tools().map { tool ->
                     buildMap {
@@ -114,7 +181,6 @@ private class ContractTransport(private val transport: McpServerTransport) : Mcp
                 JSONRPCResponse.result(message.id(), textResult("MCP error -32602: Tool ${data.removePrefix(TOOL_NOT_FOUND)} not found", true))
             else -> message
         }
-        return transport.sendMessage(compatible)
     }
 }
 
@@ -137,9 +203,40 @@ private class BoundedFrames(input: InputStream) : FilterInputStream(input) {
 
 private class StdioJson(private val mapper: McpJsonMapper) : McpJsonMapper by mapper {
     override fun <T : Any?> readValue(content: String, type: TypeRef<T>): T {
-        try {
-            val value = mapper.readValue(content, type)
-            if (value is Map<*, *> && value["jsonrpc"] == "2.0") {
+        val frame = try {
+            if (content.trimStart().startsWith('[')) {
+                mapper.convertValue(mapOf(
+                    "method" to INVALID_FRAME,
+                    "params" to mapper.readValue(content, List::class.java)
+                ), type)
+            } else {
+                mapper.readValue(content, type).takeIf { decode(it) != null }
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+        return frame ?: mapper.readValue("""{"jsonrpc":"2.0","method":"$INVALID_FRAME"}""", type)
+    }
+
+    override fun <T : Any?> convertValue(fromValue: Any?, type: Class<T>): T {
+        val batch = (fromValue as? Map<*, *>)
+            ?.takeIf { it["method"] == INVALID_FRAME && !it.containsKey("jsonrpc") }
+            ?.get("params") as? List<*>
+        return if (batch != null && type == JSONRPCNotification::class.java) {
+            type.cast(JSONRPCNotification(INVALID_FRAME, RequestBatch(batch.map { decode(it) ?: InvalidBatchMember })))
+        } else {
+            mapper.convertValue(fromValue, type)
+        }
+    }
+
+    override fun writeValueAsString(value: Any?): String =
+        mapper.writeValueAsString(if (value is BatchReply) value.body else value)
+
+    private fun decode(value: Any?): JSONRPCMessage? =
+        if (value is Map<*, *> && value["jsonrpc"] == McpSchema.JSONRPC_VERSION) {
+            try {
                 when {
                     value["method"] is String && value.containsKey("id") ->
                         mapper.convertValue(value, JSONRPCRequest::class.java)
@@ -147,13 +244,12 @@ private class StdioJson(private val mapper: McpJsonMapper) : McpJsonMapper by ma
                         mapper.convertValue(value, JSONRPCNotification::class.java)
                     value.containsKey("result") || value.containsKey("error") ->
                         mapper.convertValue(value, JSONRPCResponse::class.java)
-                    else -> throw IllegalArgumentException("Invalid JSON-RPC message")
+                    else -> null
                 }
-                return value
+            } catch (_: IllegalArgumentException) {
+                null
             }
-        } catch (_: IOException) {
-        } catch (_: IllegalArgumentException) {
+        } else {
+            null
         }
-        return mapper.readValue("""{"jsonrpc":"2.0","method":"$INVALID_FRAME"}""", type)
-    }
 }
