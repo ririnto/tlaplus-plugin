@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -30,16 +30,22 @@ const identifiers = (output: string) =>
     })
   );
 
+const gitLocalVariables = new Set(
+  execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf-8" })
+    .trim()
+    .split(/\r?\n/u)
+);
+const fixtureGitEnv = Object.fromEntries(
+  Object.entries(process.env).filter(
+    ([name]) => !gitLocalVariables.has(name.toUpperCase())
+  )
+);
+
 const gitFixture = (directory: string, ...args: string[]): void => {
   const result = spawnSync("git", args, {
     cwd: directory,
     encoding: "utf-8",
-    env: {
-      ...process.env,
-      GIT_DIR: undefined,
-      GIT_INDEX_FILE: undefined,
-      GIT_WORK_TREE: undefined
-    }
+    env: fixtureGitEnv
   });
   assert.equal(result.status, 0, result.stderr);
 };
