@@ -11,6 +11,65 @@ import { sync } from "cross-spawn";
 import { readManifest } from "../scripts/manifest.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+
+await test("editor manifests and marketplace catalogs share a valid release version", async () => {
+  const files = [
+    [".claude-plugin/plugin.json", "root"],
+    [".codex-plugin/plugin.json", "root"],
+    [".cursor-plugin/plugin.json", "root"],
+    [".agents/plugins/marketplace.json", "entry"],
+    [".claude-plugin/marketplace.json", "entry"],
+    [".cursor-plugin/marketplace.json", "metadata"]
+  ] as const;
+  const versions = await Promise.all(
+    files.map(async ([file, location]) => {
+      const { metadata, plugins, version } = await readManifest(
+        path.join(root, file)
+      );
+      if (location === "metadata") {
+        assert.ok(
+          metadata !== null &&
+            typeof metadata === "object" &&
+            "version" in metadata,
+          file
+        );
+        return metadata.version;
+      }
+      if (location === "entry") {
+        assert.ok(Array.isArray(plugins), file);
+        const entries: unknown[] = plugins;
+        const entry = entries.find(
+          (plugin) =>
+            plugin !== null &&
+            typeof plugin === "object" &&
+            "name" in plugin &&
+            plugin.name === "tlaplus-plugin"
+        );
+        assert.ok(
+          entry !== null && typeof entry === "object" && "version" in entry,
+          file
+        );
+        return entry.version;
+      }
+      return version;
+    })
+  );
+  const [version] = versions;
+  assert.ok(typeof version === "string", files[0][0]);
+  for (const [index, actual] of versions.entries()) {
+    assert.equal(actual, version, files[index]?.[0]);
+  }
+  const result = sync(
+    process.execPath,
+    ["scripts/release-version.ts", version],
+    {
+      cwd: root,
+      encoding: "utf-8"
+    }
+  );
+  assert.equal(result.status, 0, result.stderr);
+});
+
 await Promise.all(
   (
     [
@@ -92,9 +151,10 @@ await Promise.all(
             encoding: "utf-8",
             env: environment,
             input: "MCP stdin\n",
-            timeout: 5000
+            timeout: 30_000
           }
         );
+        assert.ifError(result.error);
         assert.equal(result.status, 23, result.stderr);
         assert.equal(result.stderr, "fixture stderr\n");
         assert.equal(

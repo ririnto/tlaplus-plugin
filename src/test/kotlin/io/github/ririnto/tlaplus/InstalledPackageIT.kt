@@ -99,7 +99,10 @@ class InstalledPackageIT : FunSpec({
             val resource = client.call("resources/read", mapOf("uri" to VIEWER_URI)).path("contents").single()
             resource.path("uri").asString() shouldBe VIEWER_URI
             resource.path("mimeType").asString() shouldBe "text/html;profile=mcp-app"
-            resource.path("text").asString() shouldContain "<h1>TLC Behavior Viewer</h1>"
+            resource.path("text").asString() shouldBe Path("src/main/resources/viewer/behavior.html")
+                .readText()
+                .replace("</body>", "<script>connectViewer();</script></body>")
+            resource.path("text").asString().split("connectViewer();").size shouldBe 2
             client.requestDirectories().isEmpty() shouldBe true
         }
     }

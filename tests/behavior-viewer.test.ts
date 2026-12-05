@@ -165,7 +165,7 @@ await Promise.all(
             (
               event: MessageEvent<{
                 id: number;
-                method: string;
+                method?: string;
                 params?: { content: { type: string; text: string }[] };
               }>
             ) => {
@@ -182,6 +182,9 @@ await Promise.all(
                     "*"
                   );
                 } else if (event.data.method === "ui/update-model-context") {
+                  request.dataset.count = String(
+                    Number(request.dataset.count ?? 0) + 1
+                  );
                   request.dataset.id = String(event.data.id);
                   request.textContent = JSON.stringify(
                     event.data.params?.content.map(({ type, text }) => ({
@@ -189,6 +192,8 @@ await Promise.all(
                       data: JSON.parse(text) as unknown
                     }))
                   );
+                } else if (event.data.id === -1) {
+                  request.dataset.flushed = "true";
                 }
               }
             }
@@ -240,6 +245,10 @@ await Promise.all(
       await page.locator("iframe").evaluate(
         (iframe: HTMLIFrameElement, reply) => {
           iframe.contentWindow?.postMessage(reply, "*");
+          iframe.contentWindow?.postMessage(
+            { jsonrpc: "2.0", id: -1, method: "ping" },
+            "*"
+          );
         },
         {
           jsonrpc: "2.0",
@@ -250,6 +259,8 @@ await Promise.all(
         }
       );
       await app.locator("#share:enabled").waitFor({ state: "attached" });
+      await hostRequest.and(page.locator("[data-flushed]")).waitFor();
+      assert.equal(await hostRequest.getAttribute("data-count"), "1");
       assert.equal(await feedback.textContent(), status);
     });
   })

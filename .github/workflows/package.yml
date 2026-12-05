@@ -44,6 +44,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - name: Check Markdown and its lint rules
+        run: pnpm exec run-p check:markdownlint-cli2 check:markdown-rules
       - name: Run the Chromium regression
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright

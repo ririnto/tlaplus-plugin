@@ -155,7 +155,6 @@ A release stamps the package version before the build and stages the resulting t
 
 Use `yyyy.MM.dd-seq` for the plugin version, for example `2026.11.28-1`.
 Pad the UTC date fields and start each day's sequence at `1` without leading zeroes.
-Use the same plugin version in the editor manifests and marketplace catalogs.
 Start a release by pushing a Git tag with that version.
 The publish workflow uses the TLA+ tools version and an unpadded, dot-separated date and sequence for the npm version, for example `1.7.4-2026.11.28.1`.
 The Git tag and GitHub release use the plugin version.
