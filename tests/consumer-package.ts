@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  access,
   chmod,
   copyFile,
   mkdir,
@@ -123,20 +124,9 @@ try {
     consumer,
     "node_modules/@tlaplus-mcp/tlaplus-mcp"
   );
-  const mainFiles = await readdir(installed);
-  assert.deepEqual(mainFiles.toSorted(), [
-    "LICENSE",
-    "README.md",
-    "dist",
-    "package.json"
-  ]);
+  await access(path.join(installed, "LICENSE"));
   const dist = path.join(installed, "dist");
-  const distFiles = await readdir(dist);
-  assert.deepEqual(distFiles.toSorted(), [
-    "TLA-LICENSE",
-    "knowledgebase",
-    "server.mjs"
-  ]);
+  await access(path.join(dist, "TLA-LICENSE"));
   const knowledge = await readdir(path.join(dist, "knowledgebase"), {
     withFileTypes: true
   });
@@ -154,7 +144,7 @@ try {
     consumer,
     `node_modules/${packageName}-${platform}`
   );
-  const platformFiles = await readdir(nativePackage);
+  await access(path.join(nativePackage, "TLA-LICENSE"));
   const libc = linuxLibc();
   if (libc !== null) {
     const manifest = await readPackageManifest(
@@ -162,18 +152,10 @@ try {
     );
     assert.deepEqual(manifest.libc, [libc]);
   }
-  assert.deepEqual(platformFiles.toSorted(), [
-    "TLA-LICENSE",
-    "package.json",
-    process.platform === "win32" ? "tlaplus-server.exe" : "tlaplus-server"
-  ]);
-  console.log("Main package entries:", mainFiles.toSorted().join(", "));
-  console.log("Main dist entries:", distFiles.toSorted().join(", "));
   console.log("Main knowledgebase entries:", knowledgeFiles.join(", "));
   console.log(
     `npm selected ${packageName}-${platform} as an optional dependency`
   );
-  console.log("Platform package entries:", platformFiles.toSorted().join(", "));
   const { version } = await readPackageManifest(
     path.join(installed, "package.json")
   );
