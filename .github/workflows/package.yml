@@ -54,6 +54,22 @@ jobs:
             pnpm exec playwright install --with-deps chromium
           fi
           pnpm test:viewer
+  policy-checks:
+    name: Markdown and TypeScript script policy
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:markdown-rules
+      - run: pnpm check:markdownlint-cli2
+      - run: pnpm check:typescript-scripts
   native-package:
     name: Native package (${{ matrix.platform }})
     needs: platforms
