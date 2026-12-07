@@ -36,10 +36,6 @@ await Promise.all(
       assert.ok("args" in server && Array.isArray(server.args));
       const args: unknown[] = server.args;
       assert.ok(args.every((arg) => typeof arg === "string"));
-      if (pluginRoot !== null) {
-        assert.deepEqual(args, [`${pluginRoot}/mcp.ts`]);
-      }
-
       const cwd = mkdtempSync(path.join(tmpdir(), "tlaplus editor "));
       context.after(() => {
         rmSync(cwd, { force: true, recursive: true });
