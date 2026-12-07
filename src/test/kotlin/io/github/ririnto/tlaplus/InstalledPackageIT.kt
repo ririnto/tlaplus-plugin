@@ -3,6 +3,8 @@ package io.github.ririnto.tlaplus
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldEndWith
+import io.kotest.matchers.string.shouldStartWith
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.COPY_ATTRIBUTES
@@ -30,8 +32,11 @@ private val value = Regex("(?m)^x = (\\d+)$")
 class InstalledPackageIT : FunSpec({
     val models = Path.of(checkNotNull(javaClass.getResource("/models")).toURI())
 
-    test("the installed npm command initializes and serves bundled knowledge") {
+    test("the installed npm command advertises tools and serves bundled knowledge") {
         withClient(Launch.NPM) { client, _ ->
+            val advertised = client.call("tools/list").path("tools")
+            assertTlaToolsAdvertised(advertised)
+            advertised.none { it.path("name").asString() == VIEWER } shouldBe true
             val uri = "tlaplus://knowledge/tlc-config-files.md"
             val resources = client.call("resources/list").path("resources")
             resources.any { it.path("uri").asString() == uri } shouldBe true
@@ -47,6 +52,7 @@ class InstalledPackageIT : FunSpec({
 
     test("the extracted executable starts alone and serves embedded content") {
         withClient(Launch.STANDALONE) { client, directory ->
+            assertTlaToolsAdvertised(client.call("tools/list").path("tools"))
             client.call("resources/list").path("resources").none { it.path("uri").asString() == VIEWER_URI } shouldBe true
             val uri = "tlaplus://knowledge/tlc-config-files.md"
             val article = client.call("resources/read", mapOf("uri" to uri)).path("contents").get(0)
@@ -65,7 +71,11 @@ class InstalledPackageIT : FunSpec({
                 viewer.outputStream.close()
                 viewer.waitFor(15, TimeUnit.SECONDS) shouldBe true
                 viewer.exitValue() shouldBe 0
-                output.readText().isNotBlank() shouldBe true
+                val html = output.readText()
+                html shouldStartWith "<!doctype html>"
+                Regex("<input(?=\\s)[^>]*\\stype\\s*=\\s*(?:\"file\"|'file')[^>]*>").containsMatchIn(html) shouldBe true
+                html shouldContain "</script>"
+                html.trimEnd() shouldEndWith "</html>"
             } finally {
                 if (viewer.isAlive) {
                     viewer.destroyForcibly().waitFor()
@@ -74,16 +84,22 @@ class InstalledPackageIT : FunSpec({
         }
     }
 
-    test("an opted-in server advertises and opens an empty viewer") {
+    test("an opted-in server advertises an app-only thread entrypoint and opens an empty viewer") {
         withClient(viewerEnabled = true) { client, _ ->
             val advertised = client.call("tools/list").path("tools")
-            val entrypoint = advertised.single { it.path("name").asString() == VIEWER }
+            assertTlaToolsAdvertised(advertised)
+            val metadata = advertised.single { it.path("name").asString() == VIEWER }.path("_meta")
+            val ui = metadata.path("ui")
+            ui.path("visibility") shouldBe json.createArrayNode().add("app")
+            val entrypoints = metadata.path("openai/ui").path("entrypoints")
+            entrypoints.isArray shouldBe true
+            entrypoints.single().path("type").asString() shouldBe "thread"
             val opening = client.tool(VIEWER, emptyMap())
             opening.path("isError").asBoolean() shouldBe false
             opening.path("content").size() shouldBe 0
             client.tool(VIEWER, mapOf("fileName" to "/unselected.tla")).path("isError").asBoolean() shouldBe true
 
-            val uri = entrypoint.path("_meta").path("ui").path("resourceUri").asString()
+            val uri = ui.path("resourceUri").asString()
             val resource = client.call("resources/read", mapOf("uri" to uri)).path("contents").single()
             resource.path("uri").asString() shouldBe uri
             resource.path("mimeType").asString() shouldBe "text/html;profile=mcp-app"
@@ -328,6 +344,18 @@ private fun errorText(result: JsonNode): String {
     return text(result)
 }
 
+private fun assertTlaToolsAdvertised(tools: JsonNode) {
+    tools.isArray shouldBe true
+    for (name in listOf(SANY, CHECK, SMOKE, EXPLORE)) {
+        val schema = tools.single { it.path("name").asString() == name }.path("inputSchema")
+        schema.path("type").asString() shouldBe "object"
+        schema.path("properties").path("fileName").path("type").asString() shouldBe "string"
+        val required = schema.path("required")
+        required.isArray shouldBe true
+        required.any { it.asString() == "fileName" } shouldBe true
+    }
+}
+
 private fun text(result: JsonNode): String {
     result.path("content").size() shouldBe 1
     val content = result.path("content").get(0)
@@ -452,6 +480,9 @@ private class WireClient(root: Path, launch: Launch, viewerEnabled: Boolean) : A
         ))
         initialized.path("protocolVersion").asString() shouldBe protocolVersion
         initialized.path("serverInfo").path("version").asString() shouldBe System.getProperty("consumer.version")
+        val capabilities = initialized.path("capabilities")
+        capabilities.path("tools").isObject shouldBe true
+        capabilities.path("resources").isObject shouldBe true
         notify("notifications/initialized", emptyMap())
     }
 
