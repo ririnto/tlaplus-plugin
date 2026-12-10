@@ -8,9 +8,54 @@ import { fileURLToPath } from "node:url";
 
 import { sync } from "cross-spawn";
 
-import { readManifest } from "../scripts/manifest.ts";
+import { readManifest, readPackageManifest } from "../scripts/manifest.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+
+await test("editor plugin manifests and marketplace catalogs agree on the version", async () => {
+  const { version } = await readPackageManifest(
+    path.join(root, ".claude-plugin/plugin.json")
+  );
+  assert.ok(
+    version.length > 0,
+    ".claude-plugin/plugin.json has an empty version"
+  );
+
+  await Promise.all(
+    [".codex-plugin/plugin.json", ".cursor-plugin/plugin.json"].map(
+      async (file) => {
+        const manifest = await readManifest(path.join(root, file));
+        assert.equal(manifest.version, version, file);
+      }
+    )
+  );
+
+  await Promise.all(
+    [".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json"].map(
+      async (file) => {
+        const { plugins } = await readManifest(path.join(root, file));
+        assert.ok(
+          Array.isArray(plugins),
+          `${file} is missing its plugins list`
+        );
+        const entries: unknown[] = plugins;
+        const plugin = entries.find(
+          (entry) =>
+            entry !== null &&
+            typeof entry === "object" &&
+            "name" in entry &&
+            entry.name === "tlaplus-plugin"
+        );
+        assert.partialDeepStrictEqual(plugin, { version }, file);
+      }
+    )
+  );
+
+  const file = ".cursor-plugin/marketplace.json";
+  const { metadata } = await readManifest(path.join(root, file));
+  assert.partialDeepStrictEqual(metadata, { version }, file);
+});
+
 await Promise.all(
   (
     [

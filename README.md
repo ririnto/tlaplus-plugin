@@ -17,9 +17,8 @@ The package supports these platforms.
 
 Linux x64 and ARM64 each have separate glibc and musl packages.
 On Alpine, npm selects the platform package with the `-musl` suffix.
-The native package CI tests the glibc packages on Ubuntu 26.04 for x64 and Ubuntu 24.04 for ARM64.
-Older glibc systems must provide the interpreter, versioned symbols, and shared libraries recorded by those jobs.
-The musl jobs build and test both architectures on Alpine 3.24.
+See the [package matrix](.github/package-matrix.json) for the runners and Alpine images.
+Older glibc systems must provide the interpreter, versioned symbols, and shared libraries recorded by the [native package checks](.github/workflows/package.yml).
 
 > [!IMPORTANT]
 >
@@ -123,7 +122,6 @@ MCP clients can list and read the bundled Markdown articles at `tlaplus://knowle
 
 Build the tarball on the target platform with Git, Node.js 24 LTS, Liberica Native Image Kit for JDK 25, and Maven.
 For a musl build, use Alpine on the target architecture and install the official Liberica NIK musl distribution.
-The package workflow runs both musl builds in architecture-matched Alpine containers.
 The Windows build uses x64 Visual Studio Build Tools 17.13.2 or later and the Windows 11 SDK.
 
 ```sh
@@ -138,24 +136,13 @@ Packing, the consumer test, and release staging use the npm CLI.
 
 `npm pack` builds the main package.
 `npm pack ./npm` builds the platform package from the `npm/` directory that the build creates.
-`npm test` packs both tarballs and installs them in a temporary project.
-It removes Java from the consumer's `PATH` and checks the shipped stdio entry point with Kotest.
-The consumer script explicitly selects `InstalledPackageIT` with Maven Surefire.
-The regular Kotlin contract tests under `src/test/kotlin/` do not replace the installed-package check.
+`npm test` packs both tarballs and tests the installed stdio entry point without Java on the consumer's `PATH`.
 
-The build fetches the default branches of AgentSkills and vscode-tlaplus.
-It downloads the TLA+ tools JAR from the official `v1.7.4` GitHub release and installs it as a local Maven dependency.
-The server uses Spring AI 2.0.2 with Spring Boot 4.1.2.
-Each tool call starts a worker process from the same executable to isolate TLA+ process state and terminate cancelled calls.
-The tarball includes upstream licenses and works offline after installation.
-
-`npm pack` runs the Kotlin contract tests before building the tarball.
-The pull request and release workflows share one build, test, and upload procedure.
-A release stamps the package version before the build and stages the resulting tested tarballs through npm trusted publishing.
+The [build script](scripts/build.ts) fetches upstream dependencies and bundles their licenses.
+The package works offline after installation.
 
 Use `yyyy.MM.dd-seq` for the plugin version, for example `2026.11.28-1`.
 Pad the UTC date fields and start each day's sequence at `1` without leading zeroes.
-Use the same plugin version in the editor manifests and marketplace catalogs.
 Start a release by pushing a Git tag with that version.
 The publish workflow uses the TLA+ tools version and an unpadded, dot-separated date and sequence for the npm version, for example `1.7.4-2026.11.28.1`.
 The Git tag and GitHub release use the plugin version.
