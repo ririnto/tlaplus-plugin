@@ -124,13 +124,13 @@ jobs:
       - name: Build, pack, and test native packages
         if: ${{ !matrix.alpine_container && !matrix.visual_studio }}
         env:
-          TLAPLUS_PACKAGE_OUTPUT: .
+          npm_config_pack_destination: .
         run: npm test
       - name: Build, pack, and test with Visual Studio x64 tools
         if: matrix.visual_studio
         shell: pwsh
         env:
-          TLAPLUS_PACKAGE_OUTPUT: .
+          npm_config_pack_destination: .
         run: |-
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
           $install = & $vswhere -latest -version '[17.13.2,)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -207,7 +207,7 @@ jobs:
           docker run --rm --platform "linux/$CONTAINER_ARCH" \
             --mount "type=bind,source=$stage,target=/inputs,readonly" \
             --mount "type=bind,source=$stage/output,target=/packages" \
-            --env EXPECTED_PLATFORM --env TLAPLUS_PACKAGE_OUTPUT=/packages "$ALPINE_CONTAINER" sh -ec '
+            --env EXPECTED_PLATFORM --env npm_config_pack_destination=/packages "$ALPINE_CONTAINER" sh -ec '
               apk add --no-cache binutils build-base ca-certificates git linux-headers maven zlib-dev
               mkdir /build /opt/liberica
               tar -xf /inputs/source.tar -C /build

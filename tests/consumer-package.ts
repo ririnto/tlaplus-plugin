@@ -169,7 +169,7 @@ try {
     `-Dconsumer.version=${version}`,
     `-Dconsumer.platform=${platform}`
   ]);
-  const output = process.env.TLAPLUS_PACKAGE_OUTPUT;
+  const output = process.env.npm_config_pack_destination;
   if (output !== undefined) {
     await Promise.all(
       [mainTarball, platformTarball].map(async (tarball) => {

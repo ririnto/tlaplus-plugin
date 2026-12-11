@@ -137,6 +137,8 @@ Packing, the consumer test, and release staging use the npm CLI.
 `npm pack` builds the main package.
 `npm pack ./npm` builds the platform package from the `npm/` directory that the build creates.
 `npm test` packs both tarballs and tests the installed stdio entry point without Java on the consumer's `PATH`.
+Set `npm_config_pack_destination` to an existing directory to retain both tarballs after `npm test` passes.
+The test uses npm's `pack-destination` name for the final copy and still packs to a temporary directory for validation.
 
 The [build script](scripts/build.ts) fetches upstream dependencies and bundles their licenses.
 The package works offline after installation.
