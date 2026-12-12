@@ -12,10 +12,8 @@ import io.kotest.matchers.ints.shouldNotBeExactly
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotBeBlank
 import io.kotest.matchers.string.shouldNotContain
-import io.kotest.matchers.string.shouldStartWith
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.COPY_ATTRIBUTES
@@ -43,6 +41,7 @@ private val value = Regex("(?m)^x = (?<number>\\d+)$")
 
 class InstalledPackageIT : FunSpec({
     testExecutionMode = TestExecutionMode.LimitedConcurrency(2)
+    val viewerHtml = javaClass.getResource("/viewer/behavior.html").shouldNotBeNull().readText()
     val models = Path.of(checkNotNull(javaClass.getResource("/models")).toURI())
 
     test("the installed npm command advertises tools and serves bundled knowledge") {
@@ -84,11 +83,7 @@ class InstalledPackageIT : FunSpec({
                 viewer.outputStream.close()
                 viewer.waitFor(15, TimeUnit.SECONDS).shouldBeTrue()
                 viewer.exitValue() shouldBe 0
-                val html = output.readText()
-                html shouldStartWith "<!doctype html>"
-                Regex("<input(?=\\s)[^>]*\\stype\\s*=\\s*(?:\"file\"|'file')[^>]*>").containsMatchIn(html).shouldBeTrue()
-                html shouldContain "</script>"
-                html.trimEnd() shouldEndWith "</html>"
+                output.readText() shouldBe viewerHtml
             } finally {
                 if (viewer.isAlive) {
                     viewer.destroyForcibly().waitFor()
@@ -116,7 +111,7 @@ class InstalledPackageIT : FunSpec({
             val resource = client.call("resources/read", mapOf("uri" to uri)).path("contents").single()
             resource.path("uri").asString() shouldBe uri
             resource.path("mimeType").asString() shouldBe "text/html;profile=mcp-app"
-            resource.path("text").asString().shouldNotBeBlank()
+            resource.path("text").asString() shouldBe viewerHtml.replace("</body>", "<script>connectViewer();</script></body>")
             client.requestDirectories().shouldBeEmpty()
         }
     }
