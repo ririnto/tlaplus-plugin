@@ -55,10 +55,29 @@
         max-width: 100%;
       }
       button,
-      input {
+      input,
+      select {
         font: inherit;
       }
+      #states .bar {
+        margin-bottom: 0.75rem;
+      }
+      #states label {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+      }
+      #variable {
+        max-width: 100%;
+        min-width: 6rem;
+      }
+      #changed-only {
+        width: 1.1rem;
+        height: 1.1rem;
+        accent-color: var(--accent);
+      }
       button,
+      select,
       input::file-selector-button {
         border: 1px solid var(--line);
         border-radius: 0.35rem;
@@ -109,9 +128,11 @@
         text-align: left;
         vertical-align: top;
       }
+      th {
+        overflow-wrap: anywhere;
+      }
       th:first-child {
         width: 24%;
-        overflow-wrap: anywhere;
       }
       tr.changed {
         background: var(--changed);
@@ -155,6 +176,20 @@
               Share selected state
             </button>
           </div>
+          <div class="bar">
+            <label for="variable">Variable</label>
+            <select id="variable" aria-describedby="change-count"></select>
+            <button id="previous-change" type="button">Previous change</button>
+            <button id="next-change" type="button">Next change</button>
+            <span id="change-count" role="status"></span>
+          </div>
+          <div class="bar">
+            <button id="pin-reference" type="button">Pin reference</button>
+            <button id="clear-reference" type="button">Clear reference</button>
+            <label
+              ><input id="changed-only" type="checkbox" /> Changed only</label
+            >
+          </div>
           <p id="summary" role="status"></p>
           <table>
             <caption>
@@ -163,7 +198,7 @@
             <thead>
               <tr>
                 <th scope="col">Variable</th>
-                <th scope="col">Previous</th>
+                <th id="comparison" scope="col">Previous</th>
                 <th scope="col">Current</th>
               </tr>
             </thead>
@@ -188,9 +223,19 @@
       const total = document.getElementById("total");
       const summary = document.getElementById("summary");
       const variables = document.getElementById("variables");
+      const variable = document.getElementById("variable");
+      const previousChange = document.getElementById("previous-change");
+      const nextChange = document.getElementById("next-change");
+      const changeCount = document.getElementById("change-count");
+      const pinReference = document.getElementById("pin-reference");
+      const clearReference = document.getElementById("clear-reference");
+      const changedOnly = document.getElementById("changed-only");
+      const comparison = document.getElementById("comparison");
       const counterexampleExits = new Set([11, 12, 13, 14]);
       let trace = [];
       let selected = 0;
+      let reference = null;
+      let changes = [];
       let revision = 0;
 
       function parseStates(blocks) {
@@ -209,13 +254,9 @@
             }
             current.set(fields.name, fields.value);
           }
-          const initial = parsed[0];
           if (
             Number(number) !== parsed.length + 1 ||
-            current.size !== assignments.length ||
-            (initial &&
-              (current.size !== initial.size ||
-                [...initial.keys()].some((name) => !current.has(name))))
+            current.size !== assignments.length
           ) {
             return [];
           }
@@ -295,11 +336,14 @@
                 Number(loop.groups.target) <= trace.length))
           ) {
             const stuttering = /^@!@!@STARTMSG 2218:4 @!@!@$/mu.test(output);
+            const deadlock = /^@!@!@STARTMSG 2114:1 @!@!@$/mu.test(output);
             const message = loop
               ? `The counterexample loops back to state ${Number(loop.groups.target)}.`
               : stuttering
                 ? "The last state repeats indefinitely."
-                : "TLC reported a violation with a state trace.";
+                : deadlock
+                  ? "Deadlock in the last state."
+                  : "TLC reported a violation with a state trace.";
             return { label: "Counterexample", message, trace };
           }
           return {
@@ -322,48 +366,135 @@
         };
       }
 
+      function indexChanges() {
+        const name = variable.value;
+        changes = [];
+        for (let i = 1; i < trace.length; i += 1) {
+          if (trace[i].get(name) !== trace[i - 1].get(name)) {
+            changes.push(i);
+          }
+        }
+      }
+
+      function changesThrough(index) {
+        let low = 0;
+        let high = changes.length;
+        while (low < high) {
+          const middle = Math.floor((low + high) / 2);
+          if (changes[middle] <= index) {
+            low = middle + 1;
+          } else {
+            high = middle;
+          }
+        }
+        return low;
+      }
+
+      function updateJumps() {
+        const end = changesThrough(selected);
+        const before =
+          changes[changes[end - 1] === selected ? end - 2 : end - 1];
+        const after = changes[end];
+        const count =
+          reference === null
+            ? changes.length
+            : Math.abs(end - changesThrough(reference));
+        const scope = reference === null ? "in trace" : "between states";
+        const reverted =
+          reference !== null &&
+          count > 0 &&
+          trace[reference].get(variable.value) ===
+            trace[selected].get(variable.value);
+        changeCount.textContent = `${count} ${count === 1 ? "change" : "changes"} ${scope}${reverted ? " (matches reference again)" : ""}`;
+        previousChange.disabled = before === undefined;
+        nextChange.disabled = after === undefined;
+        previousChange.onclick = () => render(before);
+        nextChange.onclick = () => render(after);
+      }
+
       function render(index) {
         selected = index;
         const current = trace[index];
-        const prior = trace[index - 1];
+        const prior = trace[reference ?? index - 1];
+        const names = new Set(current.keys());
+        if (prior) {
+          for (const name of prior.keys()) {
+            names.add(name);
+          }
+        }
         position.value = String(index + 1);
         previous.disabled = index === 0;
         next.disabled = index === trace.length - 1;
+        updateJumps();
+        clearReference.disabled = reference === null;
+        comparison.textContent =
+          reference === null
+            ? "Previous"
+            : `Reference (state ${reference + 1})`;
         let changedCount = 0;
-        const rows = [...current].map(([name, value]) => {
+        const rows = document.createDocumentFragment();
+        for (const name of names) {
+          const value = current.get(name);
+          const changed = prior && prior.get(name) !== value;
+          if (changedOnly.checked && !changed) {
+            continue;
+          }
           const row = document.createElement("tr");
           const heading = document.createElement("th");
           heading.scope = "row";
           heading.textContent = name;
           row.append(heading);
-          if (prior && prior.get(name) !== value) {
+          if (changed) {
             row.className = "changed";
             const change = document.createElement("small");
             change.textContent = "Changed";
             heading.append(change);
             changedCount += 1;
           }
-          for (const text of [prior?.get(name) ?? "—", value]) {
-            const code = document.createElement("code");
-            code.textContent = text;
-            row.insertCell().append(code);
+          for (const text of [prior ? prior.get(name) : "—", value]) {
+            const cell = document.createElement(
+              text === undefined ? "em" : "code"
+            );
+            cell.textContent = text ?? "Missing";
+            row.insertCell().append(cell);
           }
-          return row;
-        });
-        variables.replaceChildren(...rows);
+          rows.append(row);
+        }
+        variables.replaceChildren(rows);
+        const baseline =
+          reference === null ? "" : ` compared with state ${reference + 1}`;
         summary.textContent = prior
-          ? `State ${index + 1}. ${changedCount} of ${current.size} variables changed.`
-          : "State 1. Initial values.";
+          ? `State ${index + 1}. ${changedCount} of ${names.size} variables changed${baseline}.`
+          : changedOnly.checked
+            ? "State 1. No previous state to compare."
+            : "State 1. Initial values.";
       }
 
       function reset() {
         revision += 1;
         trace = [];
+        selected = 0;
+        reference = null;
+        changes = [];
+        changedOnly.checked = false;
+        comparison.textContent = "Previous";
+        variable.replaceChildren();
         variables.replaceChildren();
+        position.value = "";
+        position.removeAttribute("max");
+        for (const field of [
+          kind,
+          ending,
+          total,
+          summary,
+          changeCount,
+          status
+        ]) {
+          field.textContent = "";
+        }
         result.hidden = true;
         states.hidden = true;
         clear.disabled = true;
-        status.textContent = "";
       }
 
       clear.addEventListener("click", () => {
@@ -398,6 +529,18 @@
           if (trace.length) {
             position.max = String(trace.length);
             total.textContent = `of ${trace.length}`;
+            const names = new Set();
+            for (const state of trace) {
+              for (const name of state.keys()) {
+                names.add(name);
+              }
+            }
+            const options = document.createDocumentFragment();
+            for (const name of names) {
+              options.append(new Option(name, name));
+            }
+            variable.append(options);
+            indexChanges();
             render(0);
           }
         } catch (error) {
@@ -412,6 +555,19 @@
         }
       });
 
+      variable.addEventListener("change", () => {
+        indexChanges();
+        updateJumps();
+      });
+      pinReference.addEventListener("click", () => {
+        reference = selected;
+        render(selected);
+      });
+      clearReference.addEventListener("click", () => {
+        reference = null;
+        render(selected);
+      });
+      changedOnly.addEventListener("change", () => render(selected));
       previous.addEventListener("click", () => render(selected - 1));
       next.addEventListener("click", () => render(selected + 1));
       position.addEventListener("change", () => {

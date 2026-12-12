@@ -125,6 +125,134 @@ for (const { name, result, heading, states } of cases) {
   });
 }
 
+test("compares earlier states with a pinned loop state and restores adjacent changes", async ({
+  page
+}) => {
+  await page.goto(viewer.href);
+  const literal = '"<b>pending</b>"';
+  await page.getByLabel("TLC result (.json)").setInputFiles(
+    resultFile({
+      ...numberedCounterexample,
+      exitCode: 13,
+      stdout:
+        numberedCounterexample.stdout +
+        String.raw`@!@!@STARTMSG 2217:4 @!@!@
+3: <Next>
+/\ x = ${sequence}
+/\ y = ${literal}
+
+@!@!@ENDMSG 2217 @!@!@
+@!@!@STARTMSG 2122:4 @!@!@
+2: Back to state
+@!@!@ENDMSG 2122 @!@!@
+`
+    })
+  );
+  const pin = page.getByRole("button", { name: "Pin reference" });
+  const next = page.getByRole("button", { name: "Next", exact: true });
+  const previous = page.getByRole("button", { name: "Previous", exact: true });
+  const rows = page.getByRole("row");
+  const y = rows.filter({ has: page.getByRole("rowheader", { name: /^y/u }) });
+  const z = rows.filter({ has: page.getByRole("rowheader", { name: /^z/u }) });
+  await pin.press("Enter");
+  await next.press("Enter");
+  await next.press("Enter");
+  await page.getByRole("checkbox", { name: "Changed only" }).press("Space");
+  await expect(page.getByRole("rowheader")).toHaveCount(2);
+  await expect(page.getByText("0 changes between states")).toBeVisible();
+  await expect(y.getByRole("cell")).toHaveText(["Missing", literal]);
+  await expect(z.getByRole("cell")).toHaveText(["0", "Missing"]);
+
+  await pin.press("Enter");
+  await previous.press("Enter");
+  await previous.press("Enter");
+  await expect(
+    page.getByRole("columnheader", { name: "Reference (state 3)" })
+  ).toBeVisible();
+  await expect(y.getByRole("cell")).toHaveText([literal, "Missing"]);
+  await expect(z.getByRole("cell")).toHaveText(["Missing", "0"]);
+  await next.press("Enter");
+  await page.getByRole("button", { name: "Clear reference" }).press("Enter");
+  await expect(
+    page.getByRole("columnheader", { name: "Previous" })
+  ).toBeVisible();
+  await expect(page.getByRole("rowheader")).toHaveCount(1);
+  await expect(z.getByRole("cell")).toHaveText(["0", "1"]);
+  await expect(
+    page.getByText("The counterexample loops back to state 2.")
+  ).toBeVisible();
+});
+
+test("jumps to adjacent transitions of a sparse variable independently of the reference", async ({
+  page
+}) => {
+  await page.goto(viewer.href);
+  const states = Array.from({ length: 10_000 }, (_, index) => {
+    const flag = index >= 2500 && index < 9999 ? "\n/\\ flag = TRUE" : "";
+    return `STATE_${index + 1} ==\n/\\ tick = ${index}${flag}`;
+  });
+  await page.getByLabel("TLC result (.json)").setInputFiles(
+    resultFile({
+      ...sampledBehavior,
+      behavior: `---- MODULE behavior_0_0 ----\n${states.join("\n\n")}\n====\n`
+    })
+  );
+  const state = page.getByRole("spinbutton", { name: "State" });
+  const variable = page.getByRole("combobox", { name: "Variable" });
+  const back = page.getByRole("button", { name: "Previous change" });
+  const forward = page.getByRole("button", { name: "Next change" });
+  await page.getByRole("button", { name: "Pin reference" }).press("Enter");
+  await variable.selectOption({ label: "flag" });
+  await expect(back).toBeDisabled();
+  await forward.press("Enter");
+  await expect(state).toHaveValue("2501");
+  await expect(back).toBeDisabled();
+  await forward.press("Enter");
+  await expect(state).toHaveValue("10000");
+  await expect(forward).toBeDisabled();
+  await expect(
+    page.getByText("2 changes between states (matches reference again)")
+  ).toBeVisible();
+  await back.press("Enter");
+  await expect(state).toHaveValue("2501");
+  await variable.selectOption({ label: "tick" });
+  await back.press("Enter");
+  await expect(state).toHaveValue("2500");
+  await state.fill("10001");
+  await state.press("Tab");
+  await expect(state).toHaveValue("2500");
+});
+
+test("drops references on replacement and hides stale comparisons on invalid input", async ({
+  page
+}) => {
+  await page.goto(viewer.href);
+  const input = page.getByLabel("TLC result (.json)");
+  const pin = page.getByRole("button", { name: "Pin reference" });
+  await input.setInputFiles(resultFile(sampledBehavior));
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await pin.click();
+  await input.setInputFiles(resultFile(numberedCounterexample));
+  await expect(
+    page.getByRole("heading", { name: "Counterexample" })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("columnheader", { name: "Previous" })
+  ).toBeVisible();
+  await pin.click();
+  await input.setInputFiles(
+    resultFile({
+      ...sampledBehavior,
+      behavior: sampledBehavior.behavior.replace("z = 1", "x = 1")
+    })
+  );
+  await expect(
+    page.getByRole("heading", { name: "Diagnostic failure" })
+  ).toBeVisible();
+  await expect(page.getByRole("table")).toBeHidden();
+  await expect(pin).toBeHidden();
+});
+
 const shareCases = [
   {
     action: "navigate",

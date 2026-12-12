@@ -117,7 +117,7 @@ TLC tools also accept these fields.
 The `extraJavaOpts` field accepts native runtime options such as `-Xmx256m` and system properties such as `-Dkey=value`.
 Explore accepts a positive `behaviorLength` and defaults to 100.
 
-Use the [offline TLC Behavior Viewer](docs/behavior-viewer.md) to step through a saved explore result or TLC counterexample.
+Use the [offline TLC Behavior Viewer](docs/behavior-viewer.md) to compare states or jump between changes to a variable in a saved explore result or TLC counterexample.
 Requests support cancellation and have a two-minute execution limit.
 Results include process status, diagnostics, and truncation information.
 
