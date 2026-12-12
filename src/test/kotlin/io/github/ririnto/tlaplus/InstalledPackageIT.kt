@@ -1,9 +1,20 @@
 package io.github.ririnto.tlaplus
 
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.engine.concurrency.TestExecutionMode
+import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.ints.shouldNotBeExactly
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
+import io.kotest.matchers.string.shouldNotBeBlank
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import java.nio.file.Files
 import java.nio.file.Path
@@ -13,6 +24,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.Path
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.readText
+import kotlin.time.Duration.Companion.seconds
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 
@@ -25,40 +37,41 @@ private const val VIEWER = "tlaplus_mcp_behavior_viewer"
 private const val VIEWER_URI = "ui://tlaplus/behavior-viewer"
 private val nativeName = if (ToolInput.isWindows) "tlaplus-server.exe" else "tlaplus-server"
 private val outputFields = setOf("exitCode", "signal", "stdout", "stderr", "truncated", "failed")
-private val depth = Regex("(?m)^\"TLAPLUS_DEPTH=(\\d+)\"$")
-private val state = Regex("(?m)^STATE_(\\d+) == ")
-private val value = Regex("(?m)^x = (\\d+)$")
+private val depth = Regex("(?m)^\"TLAPLUS_DEPTH=(?<number>\\d+)\"$")
+private val state = Regex("(?m)^STATE_(?<number>\\d+) == ")
+private val value = Regex("(?m)^x = (?<number>\\d+)$")
 
 class InstalledPackageIT : FunSpec({
+    testExecutionMode = TestExecutionMode.LimitedConcurrency(2)
     val models = Path.of(checkNotNull(javaClass.getResource("/models")).toURI())
 
     test("the installed npm command advertises tools and serves bundled knowledge") {
         withClient(Launch.NPM) { client, _ ->
             val advertised = client.call("tools/list").path("tools")
             assertTlaToolsAdvertised(advertised)
-            advertised.none { it.path("name").asString() == VIEWER } shouldBe true
+            advertised.values().map { it.path("name").asString() } shouldNotContain VIEWER
             val uri = "tlaplus://knowledge/tlc-config-files.md"
             val resources = client.call("resources/list").path("resources")
-            resources.any { it.path("uri").asString() == uri } shouldBe true
+            resources.values().map { it.path("uri").asString() } shouldContain uri
             val article = client.call("resources/read", mapOf("uri" to uri)).path("contents").get(0)
             article.path("uri").asString() shouldBe uri
             article.path("mimeType").asString() shouldBe "text/markdown"
             val knowledge = client.consumer.resolve("node_modules/@tlaplus-mcp/tlaplus-mcp/dist/knowledgebase")
-            article.path("text").asString().isNotBlank() shouldBe true
-            article.path("text").asString().contains('\r') shouldBe false
-            Files.exists(knowledge.resolveSibling("runtimes")) shouldBe false
+            article.path("text").asString().shouldNotBeBlank()
+            article.path("text").asString() shouldNotContain "\r"
+            Files.exists(knowledge.resolveSibling("runtimes")).shouldBeFalse()
         }
     }
 
     test("the extracted executable starts alone and serves embedded content") {
         withClient(Launch.STANDALONE) { client, directory ->
             assertTlaToolsAdvertised(client.call("tools/list").path("tools"))
-            client.call("resources/list").path("resources").none { it.path("uri").asString() == VIEWER_URI } shouldBe true
+            client.call("resources/list").path("resources").values().map { it.path("uri").asString() } shouldNotContain VIEWER_URI
             val uri = "tlaplus://knowledge/tlc-config-files.md"
             val article = client.call("resources/read", mapOf("uri" to uri)).path("contents").get(0)
-            article.path("text").asString().isNotBlank() shouldBe true
+            article.path("text").asString().shouldNotBeBlank()
             val parse = client.tool(SANY, mapOf("fileName" to models.resolve("Counter.tla").absolutePathString()))
-            ("Semantic processing of module Counter" in success(parse).path("stdout").asString()) shouldBe true
+            success(parse).path("stdout").asString() shouldContain "Semantic processing of module Counter"
 
             val output = directory.resolve("behavior.html")
             val viewer = ProcessBuilder(directory.resolve(nativeName).toString(), "--behavior-viewer")
@@ -69,11 +82,11 @@ class InstalledPackageIT : FunSpec({
                 .start()
             try {
                 viewer.outputStream.close()
-                viewer.waitFor(15, TimeUnit.SECONDS) shouldBe true
+                viewer.waitFor(15, TimeUnit.SECONDS).shouldBeTrue()
                 viewer.exitValue() shouldBe 0
                 val html = output.readText()
                 html shouldStartWith "<!doctype html>"
-                Regex("<input(?=\\s)[^>]*\\stype\\s*=\\s*(?:\"file\"|'file')[^>]*>").containsMatchIn(html) shouldBe true
+                Regex("<input(?=\\s)[^>]*\\stype\\s*=\\s*(?:\"file\"|'file')[^>]*>").containsMatchIn(html).shouldBeTrue()
                 html shouldContain "</script>"
                 html.trimEnd() shouldEndWith "</html>"
             } finally {
@@ -92,26 +105,26 @@ class InstalledPackageIT : FunSpec({
             val ui = metadata.path("ui")
             ui.path("visibility") shouldBe json.createArrayNode().add("app")
             val entrypoints = metadata.path("openai/ui").path("entrypoints")
-            entrypoints.isArray shouldBe true
+            entrypoints.isArray.shouldBeTrue()
             entrypoints.single().path("type").asString() shouldBe "thread"
             val opening = client.tool(VIEWER, emptyMap())
-            opening.path("isError").asBoolean() shouldBe false
+            opening.path("isError").asBoolean().shouldBeFalse()
             opening.path("content").size() shouldBe 0
-            client.tool(VIEWER, mapOf("fileName" to "/unselected.tla")).path("isError").asBoolean() shouldBe true
+            client.tool(VIEWER, mapOf("fileName" to "/unselected.tla")).path("isError").asBoolean().shouldBeTrue()
 
             val uri = ui.path("resourceUri").asString()
             val resource = client.call("resources/read", mapOf("uri" to uri)).path("contents").single()
             resource.path("uri").asString() shouldBe uri
             resource.path("mimeType").asString() shouldBe "text/html;profile=mcp-app"
-            resource.path("text").asString().isNotBlank() shouldBe true
-            client.requestDirectories().isEmpty() shouldBe true
+            resource.path("text").asString().shouldNotBeBlank()
+            client.requestDirectories().shouldBeEmpty()
         }
     }
 
     test("the oldest supported MCP version remains available and inbound frames have a byte limit") {
         withClient(protocolVersion = "2024-10-07") { client, _ ->
             client.writeRaw("\n{incomplete\n")
-            client.call("ping").isObject shouldBe true
+            client.call("ping").isObject.shouldBeTrue()
             client.expectOversizedFrameToClose()
         }
     }
@@ -140,12 +153,12 @@ class InstalledPackageIT : FunSpec({
                     """{"jsonrpc":"2.0","id":"resources","method":"resources/list"},$notification]""" + "\n"
             )
             val batch = client.readFrame()
-            batch.isArray shouldBe true
+            batch.isArray.shouldBeTrue()
             batch.size() shouldBe 2
             batch.single { it.path("id").isIntegralNumber && it.path("id").asInt() == 17 } shouldBe
                 json.readTree("""{"jsonrpc":"2.0","id":17,"result":{}}""")
             val resources = batch.single { it.path("id").asString() == "resources" }.path("result").path("resources")
-            resources.any { it.path("uri").asString() == "tlaplus://knowledge/tlc-config-files.md" } shouldBe true
+            resources.values().map { it.path("uri").asString() } shouldContain "tlaplus://knowledge/tlc-config-files.md"
 
             client.writeRaw("[$notification]\n" + """{"jsonrpc":"2.0","id":"after-batch","method":"ping"}""" + "\n")
             client.readFrame() shouldBe json.readTree("""{"jsonrpc":"2.0","id":"after-batch","result":{}}""")
@@ -160,7 +173,7 @@ class InstalledPackageIT : FunSpec({
 
             client.writeRaw("""[false,{"jsonrpc":"2.0","id":19,"method":"ping"}]""" + "\n")
             val batch = client.readFrame()
-            batch.isArray shouldBe true
+            batch.isArray.shouldBeTrue()
             batch.size() shouldBe 2
             batch.single { it.path("id").isNull } shouldBe invalid
             batch.single { it.path("id").isIntegralNumber && it.path("id").asInt() == 19 } shouldBe
@@ -178,18 +191,17 @@ class InstalledPackageIT : FunSpec({
             val check = client.startTool(CHECK, options + ("extraJavaOpts" to listOf("-Xmx256m")))
             val smoke = client.startTool(SMOKE, options)
             val explore = client.startTool(EXPLORE, options + ("behaviorLength" to 5))
-            ("Semantic processing of module Counter" in success(client.result(parse)).path("stdout").asString()) shouldBe true
-            ("states generated" in success(client.result(check)).path("stdout").asString()) shouldBe true
-            ("Running Random Simulation" in success(client.result(smoke)).path("stdout").asString()) shouldBe true
-            success(client.result(explore), hasBehavior = true).path("behavior").asString().contains("STATE_1 == ") shouldBe true
-            val callbackThreads = Regex("MCP tool (\\S+) virtualThread=(true|false)")
-                .findAll(client.diagnostics()).map { it.groupValues[1] to it.groupValues[2] }.toList()
+            success(client.result(parse)).path("stdout").asString() shouldContain "Semantic processing of module Counter"
+            success(client.result(check)).path("stdout").asString() shouldContain "states generated"
+            success(client.result(smoke)).path("stdout").asString() shouldContain "Running Random Simulation"
+            success(client.result(explore), hasBehavior = true).path("behavior").asString() shouldContain "STATE_1 == "
+            val callbackThreads = Regex("MCP tool (?<tool>\\S+) virtualThread=(?<virtual>true|false)")
+                .findAll(client.diagnostics()).map { it.groups["tool"].shouldNotBeNull().value to it.groups["virtual"].shouldNotBeNull().value }.toList()
             callbackThreads.sortedBy { it.first } shouldBe listOf(SANY, CHECK, SMOKE, EXPLORE).sorted().map { it to "true" }
-            println("Native MCP callbacks ran on virtual threads: ${callbackThreads.map { it.first }.sorted().joinToString()}")
 
             val broken = client.tool(SANY, mapOf("fileName" to models.resolve("Broken.tla").absolutePathString()))
             val sanyFailure = execution(broken, failed = true)
-            sanyFailure.path("stdout").asString().contains("Parse Error") shouldBe true
+            sanyFailure.path("stdout").asString() shouldContain "Parse Error"
 
             val diagnosticDirectory = Files.createDirectory(directory.resolve("Semantic errors"))
             val diagnosticCounter = diagnosticDirectory.resolve(counter.fileName)
@@ -217,7 +229,7 @@ class InstalledPackageIT : FunSpec({
             val wrongJvmOption = client.tool(CHECK, options + ("extraJavaOpts" to listOf("-not-a-real-jvm-option")))
             val jvmFailure = execution(wrongJvmOption, failed = true)
             jvmFailure.path("exitCode").asInt() shouldBe 1
-            jvmFailure.path("stderr").asString().contains("Unrecognized option") shouldBe true
+            jvmFailure.path("stderr").asString() shouldContain "Unrecognized option"
 
             for (option in listOf("simulate", "modelcheck", "workers", "depth", "metadir", "cleanup", "recover", "help", "h")) {
                 for (spelling in listOf("-$option", "-$option=2", "--$option")) {
@@ -248,8 +260,8 @@ class InstalledPackageIT : FunSpec({
             }
             for ((requested, id) in traces) {
                 val behavior = success(client.result(id), hasBehavior = true).path("behavior").asString()
-                state.findAll(behavior).map { it.groupValues[1].toInt() }.toList() shouldBe (1..requested).toList()
-                value.findAll(behavior).map { it.groupValues[1].toInt() }.toList() shouldBe List(requested) { it % 3 }
+                state.findAll(behavior).map { it.groups["number"].shouldNotBeNull().value.toInt() }.toList() shouldBe (1..requested).toList()
+                value.findAll(behavior).map { it.groups["number"].shouldNotBeNull().value.toInt() }.toList() shouldBe List(requested) { it % 3 }
             }
             errorText(client.tool(EXPLORE, options + ("behaviorLength" to 2_147_483_648L))) shouldBe
                 "MCP error -32602: Input validation error: Invalid arguments for tool $EXPLORE: " +
@@ -257,16 +269,16 @@ class InstalledPackageIT : FunSpec({
             val failed = execution(client.tool(EXPLORE, options + mapOf(
                 "behaviorLength" to 7, "cfgFile" to invalid.absolutePathString()
             )), failed = true)
-            (failed.path("exitCode").asInt() != 0) shouldBe true
-            ("Invariant NeverTwo is violated" in failed.path("stdout").asString()) shouldBe true
-            failed.has("behavior") shouldBe false
+            failed.path("exitCode").asInt() shouldNotBeExactly 0
+            failed.path("stdout").asString() shouldContain "Invariant NeverTwo is violated"
+            failed.has("behavior").shouldBeFalse()
 
             val probe = mapOf(
                 "fileName" to models.resolve("DepthProbe.tla").absolutePathString(),
                 "cfgFile" to models.resolve("DepthProbe.cfg").absolutePathString()
             )
             val transitions = success(client.tool(SMOKE, probe)).path("stdout").asString()
-            depth.findAll(transitions).map { it.groupValues[1].toInt() }.toList() shouldBe (1..100).toList()
+            depth.findAll(transitions).map { it.groups["number"].shouldNotBeNull().value.toInt() }.toList() shouldBe (1..100).toList()
         }
     }
 
@@ -288,71 +300,63 @@ class InstalledPackageIT : FunSpec({
             Files.writeString(file, source)
             val overTrace = execution(client.tool(EXPLORE, options), failed = true)
             overTrace.path("exitCode").asInt() shouldBe 0
-            overTrace.path("truncated").asBoolean() shouldBe false
-            overTrace.has("behavior") shouldBe false
-            ("2 MiB" in overTrace.path("behaviorError").asString()) shouldBe true
+            overTrace.path("truncated").asBoolean().shouldBeFalse()
+            overTrace.has("behavior").shouldBeFalse()
+            overTrace.path("behaviorError").asString() shouldContain "2 MiB"
 
             Files.writeString(file, source.replace("Next == UNCHANGED x", "Next == PrintT(x) /\\ UNCHANGED x"))
             val overOutput = execution(client.tool(EXPLORE, options), failed = true)
             overOutput.path("exitCode").asInt() shouldBe 0
-            overOutput.path("truncated").asBoolean() shouldBe true
-            overOutput.has("behavior") shouldBe false
+            overOutput.path("truncated").asBoolean().shouldBeTrue()
+            overOutput.has("behavior").shouldBeFalse()
             overOutput.path("behaviorError").asString() shouldBe "Explore output exceeds the response limit"
-            client.requestDirectories().isEmpty() shouldBe true
+            client.requestDirectories().shouldBeEmpty()
         }
     }
 
+    val probe = mapOf(
+        "fileName" to models.resolve("DepthProbe.tla").absolutePathString(),
+        "cfgFile" to models.resolve("DepthProbe.cfg").absolutePathString(),
+        "behaviorLength" to 1_000_000
+    )
+
     test("cancelling in-flight TLC cleans up its worker and keeps the connection usable") {
         withClient { client, _ ->
-            val probe = mapOf(
-                "fileName" to models.resolve("DepthProbe.tla").absolutePathString(),
-                "cfgFile" to models.resolve("DepthProbe.cfg").absolutePathString(),
-                "behaviorLength" to 1_000_000
-            )
             val id = client.startTool(EXPLORE, probe)
+            client.awaitModuleExtraction()
             val concurrent = client.startTool(SANY, probe)
-            awaitCondition("TLC extracts a module before cancellation") {
-                client.requestDirectories().any { Files.exists(it.resolve("Naturals.tla")) }
-            }
             client.notify("notifications/cancelled", mapOf("requestId" to id, "reason" to "test cancellation"))
-            awaitCondition("TLC removes its work directory after cancellation") { client.requestDirectories().isEmpty() }
+            eventually(15.seconds) { client.requestDirectories().shouldBeEmpty() }
             success(client.result(concurrent))
             success(client.tool(SANY, probe))
-            client.sawResponse(id) shouldBe false
+            client.sawResponse(id).shouldBeFalse()
         }
     }
 
     test("closing stdin terminates active TLC and removes its files") {
         withClient { client, _ ->
-            val probe = mapOf(
-                "fileName" to models.resolve("DepthProbe.tla").absolutePathString(),
-                "cfgFile" to models.resolve("DepthProbe.cfg").absolutePathString(),
-                "behaviorLength" to 1_000_000
-            )
             client.startTool(EXPLORE, probe)
-            awaitCondition("TLC begins before the client disconnects") {
-                client.requestDirectories().any { Files.exists(it.resolve("Naturals.tla")) }
-            }
+            client.awaitModuleExtraction()
             client.disconnect()
-            client.requestDirectories().isEmpty() shouldBe true
+            client.requestDirectories().shouldBeEmpty()
         }
     }
 })
 
 private fun errorText(result: JsonNode): String {
-    result.path("isError").asBoolean() shouldBe true
+    result.path("isError").asBoolean().shouldBeTrue()
     return text(result)
 }
 
 private fun assertTlaToolsAdvertised(tools: JsonNode) {
-    tools.isArray shouldBe true
+    tools.isArray.shouldBeTrue()
     for (name in listOf(SANY, CHECK, SMOKE, EXPLORE)) {
         val schema = tools.single { it.path("name").asString() == name }.path("inputSchema")
         schema.path("type").asString() shouldBe "object"
         schema.path("properties").path("fileName").path("type").asString() shouldBe "string"
         val required = schema.path("required")
-        required.isArray shouldBe true
-        required.any { it.asString() == "fileName" } shouldBe true
+        required.isArray.shouldBeTrue()
+        required.values().map { it.asString() } shouldContain "fileName"
     }
 }
 
@@ -367,27 +371,27 @@ private fun execution(result: JsonNode, failed: Boolean): JsonNode {
     result.path("isError").asBoolean() shouldBe failed
     val execution = json.readTree(text(result))
     execution.path("failed").asBoolean() shouldBe failed
-    execution.path("signal").isNull shouldBe true
+    execution.path("signal").isNull.shouldBeTrue()
     return execution
 }
 
 private fun success(result: JsonNode, hasBehavior: Boolean = false): JsonNode {
     val execution = execution(result, failed = false)
     execution.path("exitCode").asInt() shouldBe 0
-    execution.path("truncated").asBoolean() shouldBe false
-    execution.path("stdout").isString shouldBe true
-    execution.path("stderr").isString shouldBe true
+    execution.path("truncated").asBoolean().shouldBeFalse()
+    execution.path("stdout").isString.shouldBeTrue()
+    execution.path("stderr").isString.shouldBeTrue()
     execution.propertyNames().toSet() shouldBe if (hasBehavior) outputFields + "behavior" else outputFields
     return execution
 }
 
 private enum class Launch { NPM, WRAPPER, STANDALONE }
 
-private fun withClient(
+private suspend fun withClient(
     launch: Launch = Launch.WRAPPER,
     protocolVersion: String = "2025-11-25",
     viewerEnabled: Boolean = false,
-    action: (WireClient, Path) -> Unit
+    action: suspend (WireClient, Path) -> Unit
 ) {
     val root = Files.createTempDirectory("tlaplus-wire-")
     try {
@@ -397,14 +401,6 @@ private fun withClient(
         }
     } finally {
         root.toFile().deleteRecursively()
-    }
-}
-
-private fun awaitCondition(description: String, test: () -> Boolean) {
-    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
-    while (!test()) {
-        check(System.nanoTime() < deadline) { description }
-        Thread.sleep(20)
     }
 }
 
@@ -481,9 +477,15 @@ private class WireClient(root: Path, launch: Launch, viewerEnabled: Boolean) : A
         initialized.path("protocolVersion").asString() shouldBe protocolVersion
         initialized.path("serverInfo").path("version").asString() shouldBe System.getProperty("consumer.version")
         val capabilities = initialized.path("capabilities")
-        capabilities.path("tools").isObject shouldBe true
-        capabilities.path("resources").isObject shouldBe true
+        capabilities.path("tools").isObject.shouldBeTrue()
+        capabilities.path("resources").isObject.shouldBeTrue()
         notify("notifications/initialized", emptyMap())
+    }
+
+    suspend fun awaitModuleExtraction() {
+        eventually(15.seconds) {
+            requestDirectories().any { Files.exists(it.resolve("Naturals.tla")) }.shouldBeTrue()
+        }
     }
 
     fun requestDirectories(): List<Path> = Files.list(runtime).use { paths ->
@@ -530,7 +532,7 @@ private class WireClient(root: Path, launch: Launch, viewerEnabled: Boolean) : A
             checkNotNull(event) { "No response for $id. Server diagnostics: ${stderr.readText()}" }
             collect(event.getOrThrow())
         }
-        val frame = backlog.remove(id)!!
+        val frame = backlog.remove(id).shouldNotBeNull()
         check(!frame.has("error")) { "Unexpected error response: $frame" }
         return frame.path("result")
     }

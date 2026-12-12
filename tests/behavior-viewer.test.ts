@@ -1,8 +1,8 @@
-import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
 
-import { chromium } from "playwright";
+import { expect, test } from "playwright/test";
+
+test.use({ offline: true });
 
 const viewer = new URL(
   "../src/main/resources/viewer/behavior.html",
@@ -90,44 +90,40 @@ const resultFile = (result: Record<string, unknown>) => ({
   name: "result.json"
 });
 
-await Promise.all(
-  cases.map(async ({ name, result, heading, states }) => {
-    await test(`imports the complete multiline value in ${name}`, async () => {
-      await using browser = await chromium.launch();
-      const page = await browser.newPage({ offline: true });
-      await page.goto(viewer.href);
-      await page
-        .getByLabel("TLC result (.json)")
-        .setInputFiles(resultFile(result));
+for (const { name, result, heading, states } of cases) {
+  test(`imports the complete multiline value in ${name}`, async ({ page }) => {
+    await page.goto(viewer.href);
+    await page
+      .getByLabel("TLC result (.json)")
+      .setInputFiles(resultFile(result));
 
-      assert.equal(
-        await page.getByRole("heading", { level: 2 }).textContent(),
-        heading
-      );
-      const rows = page
-        .getByRole("table", { name: "Variable values" })
-        .getByRole("row");
-      const x = rows.filter({
-        has: page.getByRole("rowheader", { name: "x", exact: true })
-      });
-      assert.equal(await x.getByRole("cell").last().textContent(), sequence);
-      if (states === 2) {
-        await page.getByRole("button", { name: "Next", exact: true }).click();
-        assert.deepEqual(await x.getByRole("cell").allTextContents(), [
-          sequence,
-          sequence
-        ]);
-        const z = rows.filter({
-          has: page.getByRole("rowheader", { name: /^z/u })
-        });
-        assert.deepEqual(await z.getByRole("cell").allTextContents(), [
-          "0",
-          "1"
-        ]);
-      }
+    await expect(page.getByRole("heading", { level: 2 })).toHaveJSProperty(
+      "textContent",
+      heading
+    );
+    const rows = page
+      .getByRole("table", { name: "Variable values" })
+      .getByRole("row");
+    const x = rows.filter({
+      has: page.getByRole("rowheader", { name: "x", exact: true })
     });
-  })
-);
+    await expect(x.getByRole("cell").last()).toHaveJSProperty(
+      "textContent",
+      sequence
+    );
+    if (states === 2) {
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+      expect(await x.getByRole("cell").allTextContents()).toEqual([
+        sequence,
+        sequence
+      ]);
+      const z = rows.filter({
+        has: page.getByRole("rowheader", { name: /^z/u })
+      });
+      expect(await z.getByRole("cell").allTextContents()).toEqual(["0", "1"]);
+    }
+  });
+}
 
 const shareCases = [
   {
@@ -149,108 +145,106 @@ const shareCases = [
   { action: "replace", error: true, status: "TLC result loaded." }
 ] as const;
 
-await Promise.all(
-  shareCases.map(async ({ action, error, status }) => {
-    await test(`shares a state and handles the ${error ? "error" : "success"} reply after ${action}`, async () => {
-      await using browser = await chromium.launch();
-      const page = await browser.newPage({ offline: true });
-      const html = await readFile(viewer, "utf-8");
-      await page.evaluate(
-        (source) => {
-          const request = document.createElement("pre");
-          const iframe = document.createElement("iframe");
-          iframe.sandbox.add("allow-scripts");
-          window.addEventListener(
-            "message",
-            (
-              event: MessageEvent<{
-                id: number;
-                method: string;
-                params?: { content: { type: string; text: string }[] };
-              }>
-            ) => {
-              if (event.source === iframe.contentWindow) {
-                if (event.data.method === "ui/initialize") {
-                  iframe.contentWindow?.postMessage(
-                    {
-                      jsonrpc: "2.0",
-                      id: event.data.id,
-                      result: {
-                        hostCapabilities: { updateModelContext: { text: {} } }
-                      }
-                    },
-                    "*"
-                  );
-                } else if (event.data.method === "ui/update-model-context") {
-                  request.dataset.id = String(event.data.id);
-                  request.textContent = JSON.stringify(
-                    event.data.params?.content.map(({ type, text }) => ({
-                      type,
-                      data: JSON.parse(text) as unknown
-                    }))
-                  );
-                }
+for (const { action, error, status } of shareCases) {
+  test(`shares a state and handles the ${error ? "error" : "success"} reply after ${action}`, async ({
+    page
+  }) => {
+    const html = await readFile(viewer, "utf-8");
+    await page.evaluate(
+      (source) => {
+        const request = document.createElement("pre");
+        const iframe = document.createElement("iframe");
+        iframe.sandbox.add("allow-scripts");
+        window.addEventListener(
+          "message",
+          (
+            event: MessageEvent<{
+              id: number;
+              method: string;
+              params?: { content: { type: string; text: string }[] };
+            }>
+          ) => {
+            if (event.source === iframe.contentWindow) {
+              if (event.data.method === "ui/initialize") {
+                iframe.contentWindow?.postMessage(
+                  {
+                    jsonrpc: "2.0",
+                    id: event.data.id,
+                    result: {
+                      hostCapabilities: { updateModelContext: { text: {} } }
+                    }
+                  },
+                  "*"
+                );
+              } else if (event.data.method === "ui/update-model-context") {
+                request.dataset.id = String(event.data.id);
+                request.textContent = JSON.stringify(
+                  event.data.params?.content.map(({ type, text }) => ({
+                    type,
+                    data: JSON.parse(text) as unknown
+                  }))
+                );
               }
             }
-          );
-          iframe.srcdoc = source;
-          document.body.append(request, iframe);
-        },
-        html.replace("</body>", "<script>connectViewer();</script></body>")
-      );
-
-      const app = page.frameLocator("iframe");
-      const input = app.getByLabel("TLC result (.json)");
-      const next = app.getByRole("button", { name: "Next", exact: true });
-      const share = app.getByRole("button", { name: "Share selected state" });
-      const feedback = app.locator("#status");
-      await input.setInputFiles(resultFile(sampledBehavior));
-      if (action === "stay") {
-        await next.click();
-      }
-      await share.click();
-
-      const hostRequest = page.locator("pre[data-id]");
-      await hostRequest.waitFor();
-      const id = Number(await hostRequest.getAttribute("data-id"));
-      const content: unknown = JSON.parse(
-        (await hostRequest.textContent()) ?? ""
-      );
-      assert.deepEqual(content, [
-        {
-          type: "text",
-          data: {
-            kind: "Sampled behavior",
-            state: action === "stay" ? 2 : 1,
-            variables: { x: sequence, z: action === "stay" ? "1" : "0" }
           }
-        }
-      ]);
+        );
+        iframe.srcdoc = source;
+        document.body.append(request, iframe);
+      },
+      html.replace("</body>", "<script>connectViewer();</script></body>")
+    );
 
-      if (action === "navigate") {
-        await next.click();
-        assert.equal(await app.locator("#position").inputValue(), "2");
-      } else if (action === "clear") {
-        await app.getByRole("button", { name: "Clear", exact: true }).click();
-      } else if (action === "replace") {
-        await input.setInputFiles(resultFile(numberedCounterexample));
-        await app.getByRole("heading", { name: "Counterexample" }).waitFor();
+    const app = page.frameLocator("iframe");
+    const input = app.getByLabel("TLC result (.json)");
+    const next = app.getByRole("button", { name: "Next", exact: true });
+    const share = app.getByRole("button", { name: "Share selected state" });
+    const feedback = app.locator("#status");
+    await input.setInputFiles(resultFile(sampledBehavior));
+    if (action === "stay") {
+      await next.click();
+    }
+    await share.click();
+
+    const hostRequest = page.locator("pre[data-id]");
+    await hostRequest.waitFor();
+    const id = Number(await hostRequest.getAttribute("data-id"));
+    const content: unknown = JSON.parse(
+      (await hostRequest.textContent()) ?? ""
+    );
+    expect(content).toEqual([
+      {
+        type: "text",
+        data: {
+          kind: "Sampled behavior",
+          state: action === "stay" ? 2 : 1,
+          variables: { x: sequence, z: action === "stay" ? "1" : "0" }
+        }
       }
+    ]);
 
-      await page.locator("iframe").evaluate(
-        (iframe: HTMLIFrameElement, reply) => {
-          iframe.contentWindow?.postMessage(reply, "*");
-        },
-        {
-          jsonrpc: "2.0",
-          id,
-          ...(error
-            ? { error: { code: -32_000, message: "Rejected" } }
-            : { result: {} })
-        }
-      );
-      await app.locator("#share:enabled").waitFor({ state: "attached" });
-      assert.equal(await feedback.textContent(), status);
-    });
-  })
-);
+    if (action === "navigate") {
+      await next.click();
+      await expect(app.locator("#position")).toHaveValue("2");
+    } else if (action === "clear") {
+      await app.getByRole("button", { name: "Clear", exact: true }).click();
+    } else if (action === "replace") {
+      await input.setInputFiles(resultFile(numberedCounterexample));
+      await app.getByRole("heading", { name: "Counterexample" }).waitFor();
+    }
+
+    await page.locator("iframe").evaluate(
+      (iframe: HTMLIFrameElement, reply) => {
+        iframe.contentWindow?.postMessage(reply, "*");
+      },
+      {
+        jsonrpc: "2.0",
+        id,
+        ...(error
+          ? { error: { code: -32_000, message: "Rejected" } }
+          : { result: {} })
+      }
+    );
+    await expect(app.locator("#share")).toBeEnabled();
+    await expect(feedback).toHaveJSProperty("textContent", status);
+  });
+}

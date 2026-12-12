@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { text } from "node:stream/consumers";
-import { before, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { nativePlatform } from "../src/native-platform.ts";
@@ -36,10 +36,6 @@ const version = "1.7.4-2026.12.12.1";
 const holding = `staged-${version}`;
 const tools = "tlaplus-1.7.4";
 const registry = "https://registry.npmjs.org";
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "tlaplus-release-")));
-const packs = path.join(root, "packs");
-const source = path.join(root, "source");
-const bin = path.join(root, "bin");
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const shim = fileURLToPath(
   new URL("fixtures/npm-release-command.ts", import.meta.url)
@@ -50,6 +46,10 @@ const baseEnv = {
     .filter(Boolean)
     .join(path.delimiter)
 };
+let root: string;
+let packs: string;
+let source: string;
+let bin: string;
 const paths: string[] = [];
 let manifest: ReturnType<typeof releaseManifest>;
 
@@ -143,10 +143,10 @@ const readRecords = (file: string) => {
   return readFileSync(file, "utf-8").trim().split("\n");
 };
 
-const scenario = () => {
+const scenario = (template = packs) => {
   const workspace = mkdtempSync(path.join(root, "scenario "));
   const artifacts = path.join(workspace, "release artifacts");
-  cpSync(packs, artifacts, { recursive: true });
+  cpSync(template, artifacts, { recursive: true });
   mkdirSync(path.join(workspace, "git-common"));
   return {
     artifacts,
@@ -199,9 +199,9 @@ const registryState = (
   );
 };
 
-try {
-  await test("validates release tags and produces npm versions", async () => {
-    await Promise.all(
+await describe("release versions", { concurrency: 2 }, async () => {
+  await Promise.all(
+    (
       [
         ["2026.11.27.01", ""],
         ["2026.11.27", ""],
@@ -214,7 +214,9 @@ try {
         ["2026.11.27-1", "1.7.4-2026.11.27.1\n"],
         ["2026.11.27-12", "1.7.4-2026.11.27.12\n"],
         ["2026.01.02-1", "1.7.4-2026.1.2.1\n"]
-      ].map(async ([releaseTag, npmVersion]) => {
+      ] as const
+    ).map(async ([releaseTag, npmVersion]) => {
+      await test(`validates ${releaseTag}`, async () => {
         const { stdout } = await run(
           process.execPath,
           ["scripts/release-version.ts", releaseTag],
@@ -222,290 +224,286 @@ try {
           npmVersion === "" ? 1 : 0
         );
         assert.equal(stdout, npmVersion, releaseTag);
-      })
-    );
-  });
+      });
+    })
+  );
+});
 
-  await describe(
-    "npm release",
-    {
-      concurrency: true,
-      skip:
-        process.platform === "win32"
-          ? "The release workflow uses a POSIX Bash runner"
-          : false
-    },
-    async () => {
-      before(async () => {
-        paths.push(
-          ...(await finishAll(
-            [...platforms, "linux-x64-gnu"].map(async (platform, index) => {
-              const name = names[index];
-              const cwd = name === main ? source : path.join(root, platform);
-              const destination = path.join(packs, `npm-package-${platform}`);
-              mkdirSync(cwd);
-              mkdirSync(destination, { recursive: true });
-              writeFileSync(
-                path.join(cwd, "package.json"),
-                JSON.stringify({
-                  name,
-                  version,
-                  ...(name === main && {
-                    optionalDependencies: Object.fromEntries(
-                      names.slice(0, -1).map((pkg) => [pkg, version])
-                    )
-                  })
-                })
-              );
-              const [receipt] = array(
-                JSON.parse(
-                  await realNpm(
-                    [
-                      "pack",
-                      "--ignore-scripts",
-                      "--json",
-                      "--pack-destination",
-                      destination
-                    ],
-                    cwd
+await describe(
+  "npm release",
+  {
+    concurrency: 2,
+    skip:
+      process.platform === "win32"
+        ? "The release workflow uses a POSIX Bash runner"
+        : false
+  },
+  async () => {
+    after(() => {
+      rmSync(root, { force: true, recursive: true });
+    });
+    before(async () => {
+      root = realpathSync(mkdtempSync(path.join(tmpdir(), "tlaplus-release-")));
+      packs = path.join(root, "packs");
+      source = path.join(root, "source");
+      bin = path.join(root, "bin");
+      paths.push(
+        ...(await finishAll(
+          [...platforms, "linux-x64-gnu"].map(async (platform, index) => {
+            const name = names[index];
+            const cwd = name === main ? source : path.join(root, platform);
+            const destination = path.join(packs, `npm-package-${platform}`);
+            mkdirSync(cwd);
+            mkdirSync(destination, { recursive: true });
+            writeFileSync(
+              path.join(cwd, "package.json"),
+              JSON.stringify({
+                name,
+                version,
+                ...(name === main && {
+                  optionalDependencies: Object.fromEntries(
+                    names.slice(0, -1).map((pkg) => [pkg, version])
                   )
-                )
-              );
-              const { filename } = object(receipt);
-              assert.ok(typeof filename === "string");
-              return path.relative(packs, path.join(destination, filename));
-            })
-          ))
-        );
-        mkdirSync(bin);
-        for (const command of ["npm", "git", "gh", "env"]) {
-          writeFileSync(
-            path.join(bin, command),
-            '#!/bin/sh\nexec "$FIXTURE_NODE" "$FIXTURE_SHIM" "$0" "$@"\n',
-            { mode: 0o755 }
-          );
-        }
-        mkdirSync(path.join(packs, "npm-release"));
-        const { stdout } = await runRelease(packs, baseEnv, "prepare");
-        manifest = releaseManifest(stdout);
-        writeFileSync(
-          path.join(packs, "npm-release", "manifest.json"),
-          JSON.stringify(manifest)
-        );
-      });
-
-      await test("stages the exact eight npm pack tarballs with release-specific tags", async () => {
-        const { artifacts, calls, invoke, stageRecords } = scenario();
-        assert.deepEqual(
-          manifest.packages.map((pkg) => pkg.name),
-          names
-        );
-        assert.deepEqual(
-          manifest.packages.map((pkg) => pkg.tarball),
-          paths
-        );
-        assert.equal(manifest.holdingTag, holding);
-        await invoke("stage");
-        const submitted = stageRecords().filter(
-          (record) => record.state === "submitted"
-        );
-        assert.equal(
-          new Set(submitted.map((record) => record.stageId)).size,
-          names.length
-        );
-        const submissions = calls("npm", "stage", "publish");
-        assert.equal(submissions.length, names.length);
-        await finishAll(
-          manifest.packages.map(async (pkg, index) => {
-            const args = [
-              "stage",
-              "publish",
-              path.join(artifacts, pkg.tarball),
-              "--access",
-              "public",
-              "--tag",
-              holding,
-              "--registry",
-              registry,
-              "--provenance",
-              "--json",
-              "--fetch-retries=0"
-            ];
-            assert.deepEqual(submissions[index], ["npm", ...args]);
-            const receipt = object(
-              object(JSON.parse(await realNpm([...args, "--dry-run"])))[
-                pkg.name
-              ]
+                })
+              })
             );
-            assert.equal(receipt.integrity, pkg.integrity);
-            assert.equal(receipt.shasum, pkg.shasum);
-            assert.equal(receipt.stageId, undefined);
+            const [receipt] = array(
+              JSON.parse(
+                await realNpm(
+                  [
+                    "pack",
+                    "--ignore-scripts",
+                    "--json",
+                    "--pack-destination",
+                    destination
+                  ],
+                  cwd
+                )
+              )
+            );
+            const { filename } = object(receipt);
+            assert.ok(typeof filename === "string");
+            return path.relative(packs, path.join(destination, filename));
           })
+        ))
+      );
+      mkdirSync(bin);
+      for (const command of ["npm", "git", "gh", "env"]) {
+        writeFileSync(
+          path.join(bin, command),
+          '#!/bin/sh\nexec "$FIXTURE_NODE" "$FIXTURE_SHIM" "$0" "$@"\n',
+          { mode: 0o755 }
         );
-      });
+      }
+      mkdirSync(path.join(packs, "npm-release"));
+      const { stdout } = await runRelease(packs, baseEnv, "prepare");
+      manifest = releaseManifest(stdout);
+      writeFileSync(
+        path.join(packs, "npm-release", "manifest.json"),
+        JSON.stringify(manifest)
+      );
+    });
 
-      await test("preflight rejects a missing, duplicate, or wrong-identity tarball", async () => {
-        const { artifacts, calls, invoke } = scenario();
-        const first = path.join(artifacts, paths[0]);
-        const original = readFileSync(first);
-        rmSync(first);
-        const { stderr: missing } = await invoke("stage", 1);
-        assert.ok(missing.includes(paths[0]));
-        writeFileSync(first, original);
-        const duplicate = first.replace(version, "1.0.0");
-        writeFileSync(duplicate, original);
-        const { stderr: duplicated } = await invoke("stage", 1);
-        assert.ok(duplicated.includes(paths[0]));
-        rmSync(duplicate);
-        writeFileSync(first, readFileSync(path.join(artifacts, paths[1])));
-        const { stderr: wrongIdentity } = await invoke("stage", 1);
-        assert.ok(wrongIdentity.includes(names[0]));
-        assert.deepEqual(calls("npm", "stage"), []);
-      });
-
-      await test("preserves confirmed receipts and does not retry after a partial failure", async () => {
-        const { calls, invoke, stageRecords } = scenario();
-        const { stderr: unsupportedNpm } = await invoke("stage", 1, {
-          FIXTURE_NPM_VERSION: "11.14.0"
-        });
-        assert.match(unsupportedNpm, /npm 11\.15\.0 or later/u);
-        assert.deepEqual(calls("npm", "stage"), []);
-        const result = await invoke("stage", 1, { FAIL_STAGE: names[2] });
-        assert.match(result.stderr, /npm exited 42/u);
-        assert.match(result.stderr, /fixture rejected request/u);
-        const records = stageRecords();
-        assert.equal(records.at(-1)?.state, "unconfirmed");
-        assert.deepEqual(
-          records
-            .filter((record) => record.state === "submitted")
-            .map((record) => record.name),
-          names.slice(0, 2)
-        );
-        await invoke("stage", 1, { GITHUB_RUN_ATTEMPT: "2" });
-        await invoke("stage", 1);
-        assert.equal(calls("npm", "stage", "publish").length, 3);
-        const { stderr: incompleteStage } = await invoke("promote", 1);
-        assert.match(incompleteStage, /confirmed submission/u);
-      });
-
-      await test("flags an npm response without a matching stage ID as unconfirmed", async () => {
-        const { calls, invoke, stageRecords } = scenario();
-        const { stderr } = await invoke("stage", 1, {
-          WRONG_RECEIPT: names[0]
-        });
-        assert.match(stderr, /without a matching stage receipt/u);
-        const records = stageRecords();
-        assert.equal(records.at(-1)?.state, "unconfirmed");
-        assert.equal(calls("npm", "stage", "publish").length, 1);
-      });
-
-      await test("requires approvals, exact integrity, both dist-tags, and a consumer smoke before creating the GitHub Release", async () => {
-        const { artifacts, calls, invoke, setRegistry } = scenario();
-        await invoke("stage");
-        const approval = scenario();
-        const integrity = scenario();
-        for (const copy of [approval, integrity]) {
-          cpSync(
-            path.join(artifacts, "npm-stage"),
-            path.join(copy.artifacts, "npm-stage"),
-            { recursive: true }
-          );
-        }
-
-        const checkApproval = async () => {
-          approval.setRegistry(registryState(names.slice(0, -2)));
-          await approval.invoke("platforms", 1);
-          approval.setRegistry(registryState(names.slice(0, -1)));
-          await approval.invoke("platforms");
-          assert.equal(
-            readRecords(
-              path.join(approval.artifacts, "npm-release-checks.log")
-            ).at(-1),
-            "true"
-          );
-          await approval.invoke("promote", 1);
-          assert.deepEqual(approval.calls("npm", "dist-tag"), []);
-        };
-
-        const checkIntegrity = async () => {
-          integrity.setRegistry(registryState());
-          const { stderr } = await integrity.invoke("promote", 1, {
-            WRONG_INTEGRITY: main
-          });
-          assert.match(stderr, /does not have the release tarball integrity/u);
-          assert.equal(
-            readRecords(
-              path.join(integrity.artifacts, "npm-release-checks.log")
-            ).at(-1),
-            "false"
-          );
-          assert.deepEqual(integrity.calls("npm", "dist-tag"), []);
-          await integrity.invoke("release", 1);
-          assert.deepEqual(integrity.calls("gh"), []);
-          assert.deepEqual(integrity.calls("env"), []);
-        };
-
-        const checkFinalization = async () => {
-          setRegistry(registryState());
-          await invoke("promote");
-          assert.deepEqual(
-            calls("npm", "dist-tag", "add").map((call) => call.slice(3, 5)),
-            names.flatMap((name) => [
-              [`${name}@${version}`, tools],
-              [`${name}@${version}`, "latest"]
-            ])
-          );
-          await invoke("release", 42, { FAIL_SMOKE: "1" });
-          const smoke = [
-            process.execPath,
-            "scripts/registry-smoke.ts",
-            version,
-            tools,
-            nativePlatform(),
-            registry
+    await test("stages the exact eight npm pack tarballs with release-specific tags", async () => {
+      const { artifacts, calls, invoke, stageRecords } = scenario();
+      assert.deepEqual(
+        manifest.packages.map((pkg) => pkg.name),
+        names
+      );
+      assert.deepEqual(
+        manifest.packages.map((pkg) => pkg.tarball),
+        paths
+      );
+      assert.equal(manifest.holdingTag, holding);
+      await invoke("stage");
+      const submitted = stageRecords().filter(
+        (record) => record.state === "submitted"
+      );
+      assert.equal(
+        new Set(submitted.map((record) => record.stageId)).size,
+        names.length
+      );
+      const submissions = calls("npm", "stage", "publish");
+      assert.equal(submissions.length, names.length);
+      await finishAll(
+        manifest.packages.map(async (pkg, index) => {
+          const args = [
+            "stage",
+            "publish",
+            path.join(artifacts, pkg.tarball),
+            "--access",
+            "public",
+            "--tag",
+            holding,
+            "--registry",
+            registry,
+            "--provenance",
+            "--json",
+            "--fetch-retries=0"
           ];
-          const smokeCalls = () =>
-            calls("env").map((call) => {
-              const [, flag, home, smokePath] = call;
-              assert.equal(flag, "-i");
-              assert.ok(typeof home === "string" && home.startsWith("HOME="));
-              assert.notEqual(home, `HOME=${baseEnv.HOME}`);
-              assert.ok(!existsSync(home.slice("HOME=".length)));
-              assert.equal(smokePath, `PATH=${path.dirname(process.execPath)}`);
-              return call.slice(4);
-            });
-          assert.deepEqual(smokeCalls(), [smoke]);
-          assert.deepEqual(calls("gh"), []);
-          await invoke("release", 1, { MOVED_TAG: "mismatch" });
-          assert.deepEqual(smokeCalls(), [smoke, smoke]);
-          assert.deepEqual(calls("gh"), []);
-          await invoke("release");
-          assert.deepEqual(smokeCalls(), [smoke, smoke, smoke]);
-          assert.deepEqual(calls("gh", "release", "create"), [
-            [
-              "gh",
-              "release",
-              "create",
-              tag,
-              "--repo",
-              "ririnto/tlaplus-plugin",
-              "--verify-tag",
-              "--generate-notes",
-              ...paths.map((tarball) => path.join(artifacts, tarball))
-            ]
-          ]);
-        };
+          assert.deepEqual(submissions[index], ["npm", ...args]);
+          const receipt = object(
+            object(JSON.parse(await realNpm([...args, "--dry-run"])))[pkg.name]
+          );
+          assert.equal(receipt.integrity, pkg.integrity);
+          assert.equal(receipt.shasum, pkg.shasum);
+          assert.equal(receipt.stageId, undefined);
+        })
+      );
+    });
 
-        await finishAll([
-          checkApproval(),
-          checkIntegrity(),
-          checkFinalization()
+    await test("preflight rejects a missing, duplicate, or wrong-identity tarball", async () => {
+      const { artifacts, calls, invoke } = scenario();
+      const first = path.join(artifacts, paths[0]);
+      const original = readFileSync(first);
+      rmSync(first);
+      const { stderr: missing } = await invoke("stage", 1);
+      assert.ok(missing.includes(paths[0]));
+      writeFileSync(first, original);
+      const duplicate = first.replace(version, "1.0.0");
+      writeFileSync(duplicate, original);
+      const { stderr: duplicated } = await invoke("stage", 1);
+      assert.ok(duplicated.includes(paths[0]));
+      rmSync(duplicate);
+      writeFileSync(first, readFileSync(path.join(artifacts, paths[1])));
+      const { stderr: wrongIdentity } = await invoke("stage", 1);
+      assert.ok(wrongIdentity.includes(names[0]));
+      assert.deepEqual(calls("npm", "stage"), []);
+    });
+
+    await test("preserves confirmed receipts and does not retry after a partial failure", async () => {
+      const { calls, invoke, stageRecords } = scenario();
+      const { stderr: unsupportedNpm } = await invoke("stage", 1, {
+        FIXTURE_NPM_VERSION: "11.14.0"
+      });
+      assert.match(unsupportedNpm, /npm 11\.15\.0 or later/u);
+      assert.deepEqual(calls("npm", "stage"), []);
+      const result = await invoke("stage", 1, { FAIL_STAGE: names[2] });
+      assert.match(result.stderr, /npm exited 42/u);
+      assert.match(result.stderr, /fixture rejected request/u);
+      const records = stageRecords();
+      assert.equal(records.at(-1)?.state, "unconfirmed");
+      assert.deepEqual(
+        records
+          .filter((record) => record.state === "submitted")
+          .map((record) => record.name),
+        names.slice(0, 2)
+      );
+      await invoke("stage", 1, { GITHUB_RUN_ATTEMPT: "2" });
+      await invoke("stage", 1);
+      assert.equal(calls("npm", "stage", "publish").length, 3);
+      const { stderr: incompleteStage } = await invoke("promote", 1);
+      assert.match(incompleteStage, /confirmed submission/u);
+    });
+
+    await test("flags an npm response without a matching stage ID as unconfirmed", async () => {
+      const { calls, invoke, stageRecords } = scenario();
+      const { stderr } = await invoke("stage", 1, {
+        WRONG_RECEIPT: names[0]
+      });
+      assert.match(stderr, /without a matching stage receipt/u);
+      const records = stageRecords();
+      assert.equal(records.at(-1)?.state, "unconfirmed");
+      assert.equal(calls("npm", "stage", "publish").length, 1);
+    });
+
+    await describe("staged packages", { concurrency: 2 }, async () => {
+      let staged: string;
+      before(async () => {
+        const release = scenario();
+        await release.invoke("stage");
+        staged = release.artifacts;
+      });
+
+      await test("requires all platform approvals before promoting the main package", async () => {
+        const approval = scenario(staged);
+        approval.setRegistry(registryState(names.slice(0, -2)));
+        await approval.invoke("platforms", 1);
+        approval.setRegistry(registryState(names.slice(0, -1)));
+        await approval.invoke("platforms");
+        assert.equal(
+          readRecords(
+            path.join(approval.artifacts, "npm-release-checks.log")
+          ).at(-1),
+          "true"
+        );
+        await approval.invoke("promote", 1);
+        assert.deepEqual(approval.calls("npm", "dist-tag"), []);
+      });
+
+      await test("rejects incorrect integrity before changing aliases or publishing", async () => {
+        const integrity = scenario(staged);
+        integrity.setRegistry(registryState());
+        const { stderr } = await integrity.invoke("promote", 1, {
+          WRONG_INTEGRITY: main
+        });
+        assert.match(stderr, /does not have the release tarball integrity/u);
+        assert.equal(
+          readRecords(
+            path.join(integrity.artifacts, "npm-release-checks.log")
+          ).at(-1),
+          "false"
+        );
+        assert.deepEqual(integrity.calls("npm", "dist-tag"), []);
+        await integrity.invoke("release", 1);
+        assert.deepEqual(integrity.calls("gh"), []);
+        assert.deepEqual(integrity.calls("env"), []);
+      });
+
+      await test("checks both dist-tags and a consumer smoke before creating the GitHub Release", async () => {
+        const { artifacts, calls, invoke, setRegistry } = scenario(staged);
+        setRegistry(registryState());
+        await invoke("promote");
+        assert.deepEqual(
+          calls("npm", "dist-tag", "add").map((call) => call.slice(3, 5)),
+          names.flatMap((name) => [
+            [`${name}@${version}`, tools],
+            [`${name}@${version}`, "latest"]
+          ])
+        );
+        await invoke("release", 42, { FAIL_SMOKE: "1" });
+        const smoke = [
+          process.execPath,
+          "scripts/registry-smoke.ts",
+          version,
+          tools,
+          nativePlatform(),
+          registry
+        ];
+        const smokeCalls = () =>
+          calls("env").map((call) => {
+            const [, flag, home, smokePath] = call;
+            assert.equal(flag, "-i");
+            assert.ok(typeof home === "string" && home.startsWith("HOME="));
+            assert.notEqual(home, `HOME=${baseEnv.HOME}`);
+            assert.ok(!existsSync(home.slice("HOME=".length)));
+            assert.equal(smokePath, `PATH=${path.dirname(process.execPath)}`);
+            return call.slice(4);
+          });
+        assert.deepEqual(smokeCalls(), [smoke]);
+        assert.deepEqual(calls("gh"), []);
+        await invoke("release", 1, { MOVED_TAG: "mismatch" });
+        assert.deepEqual(smokeCalls(), [smoke, smoke]);
+        assert.deepEqual(calls("gh"), []);
+        await invoke("release");
+        assert.deepEqual(smokeCalls(), [smoke, smoke, smoke]);
+        assert.deepEqual(calls("gh", "release", "create"), [
+          [
+            "gh",
+            "release",
+            "create",
+            tag,
+            "--repo",
+            "ririnto/tlaplus-plugin",
+            "--verify-tag",
+            "--generate-notes",
+            ...paths.map((tarball) => path.join(artifacts, tarball))
+          ]
         ]);
       });
 
       await test("an older approval cannot move either consumer alias", async () => {
-        const { calls, invoke, setRegistry, workspace } = scenario();
-        await invoke("stage");
+        const { calls, invoke, setRegistry, workspace } = scenario(staged);
         /** @param alias Dist-tag to protect. */
         const rejectsOlderApproval = async (alias: string) => {
           const state = registryState();
@@ -526,8 +524,8 @@ try {
       });
 
       await test("blocks another promotion or finalization during an alias write", async () => {
-        const { artifacts, calls, invoke, setRegistry, workspace } = scenario();
-        await invoke("stage");
+        const { artifacts, calls, invoke, setRegistry, workspace } =
+          scenario(staged);
         setRegistry(registryState());
         const otherArtifacts = path.join(workspace, "other artifacts");
         cpSync(artifacts, otherArtifacts, { recursive: true });
@@ -546,8 +544,6 @@ try {
         assert.deepEqual(calls("gh"), []);
         await invoke("release");
       });
-    }
-  );
-} finally {
-  rmSync(root, { force: true, recursive: true });
-}
+    });
+  }
+);

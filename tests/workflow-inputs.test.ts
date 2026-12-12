@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { sync } from "cross-spawn";
+import { execa } from "execa";
 
-const run = (args: string[], env = process.env) =>
-  sync("pnpm", ["run", "lint:workflows", ...args], {
+const run = async (args: string[], env = process.env) =>
+  await execa("pnpm", ["run", "lint:workflows", ...args], {
     cwd: fileURLToPath(new URL("..", import.meta.url)),
-    encoding: "utf-8",
+    extendEnv: false,
+    reject: false,
     env
   });
 
@@ -42,32 +43,32 @@ const fixtureGitEnv = Object.fromEntries(
 );
 
 const gitFixture = (directory: string, ...args: string[]): void => {
-  const result = spawnSync("git", args, {
+  execFileSync("git", args, {
     cwd: directory,
     encoding: "utf-8",
     env: fixtureGitEnv
   });
-  assert.equal(result.status, 0, result.stderr);
 };
 
-await test("R35 compares the defaults the runner receives and protects shared inputs", (context) => {
-  const directory = mkdtempSync(path.join(tmpdir(), "workflow-inputs-"));
-  context.after(() => {
-    rmSync(directory, { force: true, recursive: true });
-  });
-  const file = path.join(directory, "probe.yml");
-  const empty = path.join(directory, "empty.yml");
-  const comments = path.join(directory, "comments.yml");
-  const noJobs = path.join(directory, "no-jobs.yml");
-  const noSteps = path.join(directory, "no-steps.yml");
-  writeFileSync(empty, "");
-  writeFileSync(comments, "# workflow comment\n");
-  writeFileSync(noJobs, "name: No jobs\n");
-  writeFileSync(
-    noSteps,
-    "jobs:\n  verify:\n    uses: ./.github/workflows/package.yml\n"
-  );
-  const controls = `name: Workflow inputs
+await describe("workflow inputs", { concurrency: 2 }, async () => {
+  await test("R35 compares the defaults the runner receives and protects shared inputs", async (context) => {
+    const directory = mkdtempSync(path.join(tmpdir(), "workflow-inputs-"));
+    context.after(() => {
+      rmSync(directory, { force: true, recursive: true });
+    });
+    const file = path.join(directory, "probe.yml");
+    const empty = path.join(directory, "empty.yml");
+    const comments = path.join(directory, "comments.yml");
+    const noJobs = path.join(directory, "no-jobs.yml");
+    const noSteps = path.join(directory, "no-steps.yml");
+    writeFileSync(empty, "");
+    writeFileSync(comments, "# workflow comment\n");
+    writeFileSync(noJobs, "name: No jobs\n");
+    writeFileSync(
+      noSteps,
+      "jobs:\n  verify:\n    uses: ./.github/workflows/package.yml\n"
+    );
+    const controls = `name: Workflow inputs
 on: push
 jobs:
   check:
@@ -93,15 +94,15 @@ jobs:
           clean: "TRUE"
           fetch-depth: 1.0000000000000051
 `;
-  writeFileSync(file, controls);
+    writeFileSync(file, controls);
 
-  const passing = run([empty, comments, noJobs, noSteps, file]);
-  assert.equal(passing.status, 0, passing.stderr);
-  assert.equal(identifiers(passing.stderr).length, 0);
+    const passing = await run([empty, comments, noJobs, noSteps, file]);
+    assert.equal(passing.exitCode, 0, passing.stderr);
+    assert.equal(identifiers(passing.stderr).length, 0);
 
-  writeFileSync(
-    file,
-    `${controls}      - uses: *checkout
+    writeFileSync(
+      file,
+      `${controls}      - uses: *checkout
         with: *shared
       - &step
         uses: *checkout
@@ -136,54 +137,54 @@ jobs:
           sparse-checkout: ~
           fetch-depth: 1.0000000000000049
 `
-  );
-  const failing = run([empty, comments, noJobs, noSteps, file]);
-  assert.equal(failing.status, 1, failing.stderr);
-  const expected = [
-    [27, 15, "actions/checkout@v7", "clean", "shared-definition"],
-    [27, 15, "actions/checkout@v7", "ssh-user", "shared-definition"],
-    [31, 11, "actions/checkout@v7", "CLEAN", "hand-edit"],
-    [32, 11, "actions/checkout@v7", "fetch-depth", "hand-edit"],
-    [33, 21, "actions/checkout@v7", "ssh-user", "hand-edit"],
-    [34, 11, "actions/checkout@v7", "filter", "hand-edit"],
-    [35, 9, "actions/checkout@v7", "CLEAN", "hand-edit"],
-    [35, 9, "actions/checkout@v7", "fetch-depth", "hand-edit"],
-    [35, 9, "actions/checkout@v7", "ssh-user", "hand-edit"],
-    [35, 9, "actions/checkout@v7", "filter", "hand-edit"],
-    [41, 11, "actions/setup-node@v7", "package-manager-cache", "omit"],
-    [45, 11, "actions/upload-artifact@v7", "name", "omit"],
-    [49, 11, "graalvm/setup-graalvm@v1", "distribution", "omit"],
-    [50, 11, "graalvm/setup-graalvm@v1", "version", "omit"],
-    [51, 11, "graalvm/setup-graalvm@v1", "components", "omit"],
-    [54, 11, "pnpm/action-setup@v4", "dest", "omit"],
-    [57, 11, "actions/checkout@v7", "clean", "omit"],
-    [58, 11, "actions/checkout@v7", "sparse-checkout", "omit"],
-    [59, 11, "actions/checkout@v7", "fetch-depth", "omit"]
-  ].map(([line, column, reference, input, category]) => ({
-    category,
-    column,
-    file,
-    input,
-    line,
-    reference
-  }));
-  const diagnostics = identifiers(failing.stderr);
-  assert.equal(diagnostics.length, expected.length, failing.stderr);
-  assert.deepEqual(
-    new Set(diagnostics.map((entry) => JSON.stringify(entry))),
-    new Set(expected.map((entry) => JSON.stringify(entry)))
-  );
+    );
+    const failing = await run([empty, comments, noJobs, noSteps, file]);
+    assert.equal(failing.exitCode, 1, failing.stderr);
+    const expected = [
+      [27, 15, "actions/checkout@v7", "clean", "shared-definition"],
+      [27, 15, "actions/checkout@v7", "ssh-user", "shared-definition"],
+      [31, 11, "actions/checkout@v7", "CLEAN", "hand-edit"],
+      [32, 11, "actions/checkout@v7", "fetch-depth", "hand-edit"],
+      [33, 21, "actions/checkout@v7", "ssh-user", "hand-edit"],
+      [34, 11, "actions/checkout@v7", "filter", "hand-edit"],
+      [35, 9, "actions/checkout@v7", "CLEAN", "hand-edit"],
+      [35, 9, "actions/checkout@v7", "fetch-depth", "hand-edit"],
+      [35, 9, "actions/checkout@v7", "ssh-user", "hand-edit"],
+      [35, 9, "actions/checkout@v7", "filter", "hand-edit"],
+      [41, 11, "actions/setup-node@v7", "package-manager-cache", "omit"],
+      [45, 11, "actions/upload-artifact@v7", "name", "omit"],
+      [49, 11, "graalvm/setup-graalvm@v1", "distribution", "omit"],
+      [50, 11, "graalvm/setup-graalvm@v1", "version", "omit"],
+      [51, 11, "graalvm/setup-graalvm@v1", "components", "omit"],
+      [54, 11, "pnpm/action-setup@v4", "dest", "omit"],
+      [57, 11, "actions/checkout@v7", "clean", "omit"],
+      [58, 11, "actions/checkout@v7", "sparse-checkout", "omit"],
+      [59, 11, "actions/checkout@v7", "fetch-depth", "omit"]
+    ].map(([line, column, reference, input, category]) => ({
+      category,
+      column,
+      file,
+      input,
+      line,
+      reference
+    }));
+    const diagnostics = identifiers(failing.stderr);
+    assert.equal(diagnostics.length, expected.length, failing.stderr);
+    assert.deepEqual(
+      new Set(diagnostics.map((entry) => JSON.stringify(entry))),
+      new Set(expected.map((entry) => JSON.stringify(entry)))
+    );
 
-  const listing = run(["--metadata"]);
-  assert.equal(listing.status, 0, listing.stderr);
-  assert.match(
-    listing.stdout,
-    /\bactions\/checkout@v7 repository contextual\b/u
-  );
+    const listing = await run(["--metadata"]);
+    assert.equal(listing.exitCode, 0, listing.stderr);
+    assert.match(
+      listing.stdout,
+      /\bactions\/checkout@v7 repository contextual\b/u
+    );
 
-  writeFileSync(
-    file,
-    `jobs:
+    writeFileSync(
+      file,
+      `jobs:
   first:
     steps: &steps
       - &step
@@ -199,65 +200,65 @@ jobs:
   second:
     steps: *steps
 `
-  );
-  const aliased = run([file]);
-  assert.equal(aliased.status, 1, aliased.stderr);
-  const aliasDiagnostics = identifiers(aliased.stderr);
-  assert.equal(aliasDiagnostics.length, 4, aliased.stderr);
-  assert.deepEqual(
-    aliasDiagnostics.toSorted((first, second) => first.line - second.line),
-    [
-      {
-        category: "hand-edit",
-        column: 18,
-        file,
-        input: "clean",
-        line: 7,
-        reference: "actions/checkout@v7"
-      },
-      {
-        category: "hand-edit",
-        column: 13,
-        file,
-        input: "clean",
-        line: 13,
-        reference: "actions/checkout@v7"
-      },
-      {
-        category: "hand-edit",
-        column: 12,
-        file,
-        input: "clean",
-        line: 15,
-        reference: "actions/checkout@v7"
-      },
-      {
-        category: "hand-edit",
-        column: 12,
-        file,
-        input: "clean",
-        line: 15,
-        reference: "actions/checkout@v7"
-      }
-    ]
-  );
-  const reportedLines = new Set(
-    Array.from(aliased.stderr.matchAll(/:(?<line>\d+):\d+\b/gu), ({ groups }) =>
-      Number(groups?.line)
-    )
-  );
-  assert.deepEqual(reportedLines, new Set([3, 6, 7, 10, 12, 13, 15]));
-});
-
-await test("R35 compares explicitly tagged workflow inputs as Actions scalars", (context) => {
-  const directory = mkdtempSync(path.join(tmpdir(), "workflow-tags-"));
-  context.after(() => {
-    rmSync(directory, { force: true, recursive: true });
+    );
+    const aliased = await run([file]);
+    assert.equal(aliased.exitCode, 1, aliased.stderr);
+    const aliasDiagnostics = identifiers(aliased.stderr);
+    assert.deepEqual(
+      aliasDiagnostics.toSorted((first, second) => first.line - second.line),
+      [
+        {
+          category: "hand-edit",
+          column: 18,
+          file,
+          input: "clean",
+          line: 7,
+          reference: "actions/checkout@v7"
+        },
+        {
+          category: "hand-edit",
+          column: 13,
+          file,
+          input: "clean",
+          line: 13,
+          reference: "actions/checkout@v7"
+        },
+        {
+          category: "hand-edit",
+          column: 12,
+          file,
+          input: "clean",
+          line: 15,
+          reference: "actions/checkout@v7"
+        },
+        {
+          category: "hand-edit",
+          column: 12,
+          file,
+          input: "clean",
+          line: 15,
+          reference: "actions/checkout@v7"
+        }
+      ]
+    );
+    const reportedLines = new Set(
+      Array.from(
+        aliased.stderr.matchAll(/:(?<line>\d+):\d+\b/gu),
+        ({ groups }) => Number(groups?.line)
+      )
+    );
+    assert.deepEqual(reportedLines, new Set([3, 6, 7, 10, 12, 13, 15]));
   });
-  const file = path.join(directory, "probe.yml");
-  writeFileSync(
-    file,
-    `name: Tagged workflow inputs
+
+  await test("R35 compares explicitly tagged workflow inputs as Actions scalars", async (context) => {
+    const directory = mkdtempSync(path.join(tmpdir(), "workflow-tags-"));
+    context.after(() => {
+      rmSync(directory, { force: true, recursive: true });
+    });
+    const file = path.join(directory, "probe.yml");
+    writeFileSync(
+      file,
+      `name: Tagged workflow inputs
 on: push
 jobs:
   check:
@@ -283,42 +284,43 @@ jobs:
           filter: !unknown ""
           fetch-depth: !!float 0x1
 `
-  );
+    );
 
-  const result = run([file]);
-  assert.equal(result.status, 1, result.stderr);
-  const diagnostics = identifiers(result.stderr);
-  assert.equal(diagnostics.length, 5, result.stderr);
-  assert.deepEqual(
-    diagnostics.toSorted((first, second) => first.line - second.line),
-    [
-      [9, "clean"],
-      [10, "filter"],
-      [11, "fetch-depth"],
-      [14, "fetch-depth"],
-      [15, "sparse-checkout"]
-    ].map(([line, input]) => ({
-      category: "omit",
-      column: 11,
-      file,
-      input,
-      line,
-      reference: "actions/checkout@v7"
-    }))
-  );
-});
-
-await test("R35 compares local action defaults only from a proven workflow revision", (context) => {
-  const directory = mkdtempSync(path.join(tmpdir(), "workflow-revision-"));
-  context.after(() => {
-    rmSync(directory, { force: true, recursive: true });
+    const result = await run([file]);
+    assert.equal(result.exitCode, 1, result.stderr);
+    const diagnostics = identifiers(result.stderr);
+    assert.deepEqual(
+      diagnostics.toSorted((first, second) => first.line - second.line),
+      [
+        [9, "clean"],
+        [10, "filter"],
+        [11, "fetch-depth"],
+        [14, "fetch-depth"],
+        [15, "sparse-checkout"]
+      ].map(([line, input]) => ({
+        category: "omit",
+        column: 11,
+        file,
+        input,
+        line,
+        reference: "actions/checkout@v7"
+      }))
+    );
   });
-  mkdirSync(path.join(directory, "local"));
-  mkdirSync(path.join(directory, ".github", "workflows"), { recursive: true });
-  const file = path.join(directory, ".github", "workflows", "probe.yml");
-  writeFileSync(
-    path.join(directory, "local", "action.yml"),
-    `name: Local action
+
+  await test("R35 compares local action defaults only from a proven workflow revision", async (context) => {
+    const directory = mkdtempSync(path.join(tmpdir(), "workflow-revision-"));
+    context.after(() => {
+      rmSync(directory, { force: true, recursive: true });
+    });
+    mkdirSync(path.join(directory, "local"));
+    mkdirSync(path.join(directory, ".github", "workflows"), {
+      recursive: true
+    });
+    const file = path.join(directory, ".github", "workflows", "probe.yml");
+    writeFileSync(
+      path.join(directory, "local", "action.yml"),
+      `name: Local action
 inputs:
   workflow-midpoint:
     default: 1234567890123440
@@ -336,10 +338,10 @@ runs:
   using: composite
   steps: []
 `
-  );
-  writeFileSync(
-    file,
-    `name: Local action
+    );
+    writeFileSync(
+      file,
+      `name: Local action
 on: push
 jobs:
   check:
@@ -374,72 +376,72 @@ jobs:
         with:
           workflow-midpoint: 1234567890123445
 `
-  );
-  gitFixture(directory, "init", "--quiet", "--template=");
-  gitFixture(directory, "add", ".");
-  gitFixture(
-    directory,
-    "-c",
-    "user.name=Workflow test",
-    "-c",
-    "user.email=workflow@example.invalid",
-    "-c",
-    "commit.gpgsign=false",
-    "commit",
-    "--quiet",
-    "-m",
-    "Record workflow fixture"
-  );
-  const result = run([file], {
-    ...process.env,
-    GIT_DIR: path.join(directory, "unrelated.git")
+    );
+    gitFixture(directory, "init", "--quiet", "--template=");
+    gitFixture(directory, "add", ".");
+    gitFixture(
+      directory,
+      "-c",
+      "user.name=Workflow test",
+      "-c",
+      "user.email=workflow@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--quiet",
+      "-m",
+      "Record workflow fixture"
+    );
+    const result = await run([file], {
+      ...process.env,
+      GIT_DIR: path.join(directory, "unrelated.git")
+    });
+    assert.equal(result.exitCode, 1, result.stderr);
+    const diagnostics = identifiers(result.stderr);
+    assert.deepEqual(
+      diagnostics.toSorted((first, second) => first.line - second.line),
+      [
+        {
+          category: "omit",
+          column: 11,
+          file,
+          input: "workflow-midpoint",
+          line: 10,
+          reference: "./local"
+        },
+        {
+          category: "omit",
+          column: 11,
+          file,
+          input: "metadata-midpoint",
+          line: 11,
+          reference: "./local"
+        },
+        {
+          category: "omit",
+          column: 11,
+          file,
+          input: "radix",
+          line: 13,
+          reference: "./local"
+        },
+        {
+          category: "omit",
+          column: 11,
+          file,
+          input: "tagged-bool",
+          line: 14,
+          reference: "./local"
+        },
+        {
+          category: "omit",
+          column: 11,
+          file,
+          input: "tagged-null",
+          line: 15,
+          reference: "./local"
+        }
+      ]
+    );
   });
-  assert.equal(result.status, 1, result.stderr);
-  const diagnostics = identifiers(result.stderr);
-  assert.equal(diagnostics.length, 5, result.stderr);
-  assert.deepEqual(
-    diagnostics.toSorted((first, second) => first.line - second.line),
-    [
-      {
-        category: "omit",
-        column: 11,
-        file,
-        input: "workflow-midpoint",
-        line: 10,
-        reference: "./local"
-      },
-      {
-        category: "omit",
-        column: 11,
-        file,
-        input: "metadata-midpoint",
-        line: 11,
-        reference: "./local"
-      },
-      {
-        category: "omit",
-        column: 11,
-        file,
-        input: "radix",
-        line: 13,
-        reference: "./local"
-      },
-      {
-        category: "omit",
-        column: 11,
-        file,
-        input: "tagged-bool",
-        line: 14,
-        reference: "./local"
-      },
-      {
-        category: "omit",
-        column: 11,
-        file,
-        input: "tagged-null",
-        line: 15,
-        reference: "./local"
-      }
-    ]
-  );
 });
