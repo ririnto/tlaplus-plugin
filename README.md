@@ -3,6 +3,9 @@
 Run SANY and TLC from an MCP client without opening an editor.
 The npm package includes a native Spring AI stdio server with the official TLA+ tools and the TLA+ knowledge base from the VS Code extension.
 
+To check a model, call [`tlaplus_mcp_tlc_check`](#tools-and-references) in your MCP client.
+To verify local package changes, [test the package](#test-the-package) from a checkout.
+
 ## Use the package
 
 Install Node.js 24 or later.
@@ -67,7 +70,9 @@ Use the same command and arguments in other stdio MCP clients.
 In an npm project, you can also launch the server in either of these ways.
 
 - Set `command` to `node` and pass `node_modules/@tlaplus-mcp/tlaplus-mcp/dist/server.mjs` as its argument.
-- Run the platform binary at `node_modules/@tlaplus-mcp/tlaplus-mcp-<platform>/tlaplus-server`.
+- Run the binary in `node_modules/@tlaplus-mcp/tlaplus-mcp-<platform>/`.
+  Replace `<platform>` with the suffix of the installed platform package.
+  Use `tlaplus-server.exe` on Windows and `tlaplus-server` on other platforms.
 
 The executable includes the TLA+ standard modules and the knowledge base.
 The server writes JSON-RPC to stdout and its own diagnostics to stderr.
@@ -118,28 +123,31 @@ Results include process status, diagnostics, and truncation information.
 
 MCP clients can list and read the bundled Markdown articles at `tlaplus://knowledge/<filename>`, for example `tlaplus://knowledge/tlc-config-files.md`.
 
-## Build a release
+## Test the package
 
-Build the tarball on the target platform with Git, Node.js 24 LTS, Liberica Native Image Kit for JDK 25, and Maven.
+Run the tests from the checkout root on the target platform with Git, Node.js 24 LTS, Liberica Native Image Kit for JDK 25, and Maven.
 For a musl build, use Alpine on the target architecture and install the official Liberica NIK musl distribution.
 The Windows build uses x64 Visual Studio Build Tools 17.13.2 or later and the Windows 11 SDK.
 
 ```sh
 pnpm install
-npm pack
-npm pack ./npm
 npm test
 ```
 
 Dependencies install with pnpm from the version catalog in `pnpm-workspace.yaml`.
 Packing, the consumer test, and release staging use the npm CLI.
 
-`npm pack` builds the main package.
-`npm pack ./npm` builds the platform package from the `npm/` directory that the build creates.
-`npm test` packs both tarballs and tests the installed stdio entry point without Java on the consumer's `PATH`.
+`npm test` type-checks the project and tests the editor launchers.
+It packs the main and platform packages and tests the installed stdio entry point without Java on the consumer's `PATH`.
+Run `pnpm check:ultracite` separately for type-aware linting and workflow checks.
 
 The [build script](scripts/build.ts) fetches upstream dependencies and bundles their licenses.
 The package works offline after installation.
+
+## Build a release
+
+To save the main tarball, run `npm pack` from the checkout root.
+Then run `npm pack ./npm` to save the platform tarball from the `npm/` directory that the build creates.
 
 Use `yyyy.MM.dd-seq` for the plugin version, for example `2026.11.28-1`.
 Pad the UTC date fields and start each day's sequence at `1` without leading zeroes.
