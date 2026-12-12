@@ -2,11 +2,15 @@ package io.github.ririnto.tlaplus
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.engine.concurrency.TestExecutionMode
+import io.kotest.engine.spec.tempdir
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import java.nio.file.Files
 import kotlin.io.path.Path
 
 class ToolContractTest : FunSpec({
+    testExecutionMode = TestExecutionMode.LimitedConcurrency(2)
     val file = Path("a model", "Model.tla").toAbsolutePath().toString()
     val input = mapOf("fileName" to file)
 
@@ -41,36 +45,32 @@ class ToolContractTest : FunSpec({
         val parsed = Tool.SANY.input(input + mapOf("cfgFile" to null, "extraJavaOpts" to listOf("-invalid")))
         parsed.file.toString() shouldBe file
         parsed.config shouldBe null
-        parsed.javaOptions shouldBe emptyList()
+        parsed.javaOptions.shouldBeEmpty()
     }
 
+    val directory = tempdir().toPath()
     test("a trace must be a bounded nonempty regular file") {
-        val directory = Files.createTempDirectory("trace-test-")
-        try {
-            val trace = directory.resolve("behavior_0_0")
+        val trace = directory.resolve("behavior_0_0")
+        createTrace(directory).use { owned ->
+            shouldThrow<IllegalStateException> { readBehavior(owned) }
+            Files.writeString(trace, "STATE_1 == x = 0\n")
+            readBehavior(owned) shouldBe "STATE_1 == x = 0\n"
+            Files.write(trace, ByteArray(2 * 1024 * 1024 + 1))
+            shouldThrow<IllegalStateException> { readBehavior(owned) }
+        }
+        Files.delete(trace)
+        Files.createDirectory(trace)
+        shouldThrow<java.io.IOException> { createTrace(directory) }
+        Files.delete(trace)
+        if (System.getProperty("os.name") == "Linux") {
             createTrace(directory).use { owned ->
-                shouldThrow<IllegalStateException> { readBehavior(owned) }
                 Files.writeString(trace, "STATE_1 == x = 0\n")
+                val moved = Files.move(trace, directory.resolve("original"))
+                Files.createSymbolicLink(trace, Files.writeString(directory.resolve("target"), "not the trace"))
                 readBehavior(owned) shouldBe "STATE_1 == x = 0\n"
-                Files.write(trace, ByteArray(2 * 1024 * 1024 + 1))
-                shouldThrow<IllegalStateException> { readBehavior(owned) }
+                shouldThrow<java.io.IOException> { createTrace(directory) }
+                Files.delete(moved)
             }
-            Files.delete(trace)
-            Files.createDirectory(trace)
-            shouldThrow<java.io.IOException> { createTrace(directory) }
-            Files.delete(trace)
-            if (System.getProperty("os.name") == "Linux") {
-                createTrace(directory).use { owned ->
-                    Files.writeString(trace, "STATE_1 == x = 0\n")
-                    val moved = Files.move(trace, directory.resolve("original"))
-                    Files.createSymbolicLink(trace, Files.writeString(directory.resolve("target"), "not the trace"))
-                    readBehavior(owned) shouldBe "STATE_1 == x = 0\n"
-                    shouldThrow<java.io.IOException> { createTrace(directory) }
-                    Files.delete(moved)
-                }
-            }
-        } finally {
-            directory.toFile().deleteRecursively()
         }
     }
 })
