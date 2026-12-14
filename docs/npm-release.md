@@ -4,6 +4,10 @@ Run the release from a checkout at the release tag.
 Use Bash, jq, OpenSSL, and GitHub CLI.
 Use the Node.js version pinned in the [staging job](../.github/workflows/publish.yaml) and its bundled npm.
 
+Before pushing the tag, set `git_tag` to the [plugin version](../README.md#build-a-release) in `YYYY.M.D-seq` format.
+Run `node scripts/release-version.ts "$git_tag" --json` to check the UTC date and daily sequence and see the npm version.
+For example, `2026.12.1-1` maps to npm version `1.7.4-2026.12.1.1` for TLA+ tools `1.7.4`.
+
 > [!IMPORTANT]
 >
 > Before pushing the release tag, verify that all eight packages allow `npm stage publish` for the GitHub Actions trusted publisher in `ririnto/tlaplus-plugin` with workflow filename `publish.yaml`.

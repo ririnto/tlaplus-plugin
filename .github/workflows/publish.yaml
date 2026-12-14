@@ -2,7 +2,8 @@ name: Publish package
 on:
   push:
     tags:
-      - "[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]-[1-9]*"
+      - "[1-9][0-9][0-9][0-9].[1-9][0-9]?.[1-9][0-9]?-[1-9]"
+      - "[1-9][0-9][0-9][0-9].[1-9][0-9]?.[1-9][0-9]?-[1-9][0-9]+"
   release:
     types:
       - published
@@ -83,7 +84,6 @@ jobs:
       matrix: ${{ steps.release.outputs.matrix }}
       version: ${{ steps.release.outputs.version }}
       dist_tag: ${{ steps.release.outputs.dist_tag }}
-      commit: ${{ steps.release.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -92,17 +92,11 @@ jobs:
       - id: release
         shell: bash
         run: |-
-          matrix=$(jq -ce . .github/package-matrix.json)
-          release=$(node scripts/release-version.ts "$GITHUB_REF_NAME" --json)
-          version=$(jq -er .version <<< "$release")
-          dist_tag=$(jq -er .toolsTag <<< "$release")
-          commit=$(git rev-parse HEAD)
-          {
-            echo "matrix=$matrix"
-            echo "version=$version"
-            echo "dist_tag=$dist_tag"
-            echo "commit=$commit"
-          } >> "$GITHUB_OUTPUT"
+          node scripts/release-version.ts "$GITHUB_REF_NAME" --json |
+            jq -er --slurpfile matrix .github/package-matrix.json '
+              select(($matrix | length) == 1 and $matrix[0] and .version and .toolsTag)
+              | "matrix=\($matrix[0] | tojson)", "version=\(.version)", "dist_tag=\(.toolsTag)"
+            ' >> "$GITHUB_OUTPUT"
   registry-smoke:
     name: Public registry smoke (${{ matrix.platform }})
     if: github.event_name == 'release'
@@ -116,14 +110,13 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.registry-metadata.outputs.version }}
       RELEASE_DIST_TAG: ${{ needs.registry-metadata.outputs.dist_tag }}
-      RELEASE_COMMIT: ${{ needs.registry-metadata.outputs.commit }}
       EXPECTED_PLATFORM: ${{ matrix.platform }}
     steps:
       - name: Fetch the smoke script at the release commit
         shell: bash
         run: |-
           curl --fail --silent --show-error --retry 3 --max-time 15 \
-            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$RELEASE_COMMIT/scripts/registry-smoke.ts" \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/scripts/registry-smoke.ts" \
             --output registry-smoke.ts
       - uses: actions/setup-node@v7
         if: ${{ !matrix.alpine_container }}
