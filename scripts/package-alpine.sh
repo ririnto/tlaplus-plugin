@@ -20,6 +20,7 @@ fi
 pnpm install --frozen-lockfile
 npm test
 pnpm check:ultracite
+pnpm exec run-p check:workflows check:test:workflows
 
 readelf -lW npm/platform/tlaplus-server | grep -F "Requesting program interpreter: /lib/ld-musl-"
 readelf -dW npm/platform/tlaplus-server

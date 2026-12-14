@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
+  accessSync,
   appendFileSync,
+  constants,
   cpSync,
   existsSync,
   mkdirSync,
@@ -262,6 +264,7 @@ await describe(
     });
     before(async () => {
       root = realpathSync(mkdtempSync(path.join(tmpdir(), "tlaplus-release-")));
+      accessSync(shim, constants.X_OK);
       packs = path.join(root, "packs");
       source = path.join(root, "source");
       bin = path.join(root, "bin");

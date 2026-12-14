@@ -25,7 +25,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - name: Test the release procedure without registry writes
-        run: npm run check:test-release
+        run: npm run check:test:release
       - id: matrix
         shell: bash
         run: |-
@@ -53,7 +53,7 @@ jobs:
           else
             pnpm exec playwright install --with-deps chromium
           fi
-          pnpm test:viewer
+          pnpm check:test:viewer
   policy-checks:
     name: Markdown and TypeScript script policy
     if: github.event_name == 'pull_request'
@@ -67,7 +67,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check:markdown-rules
+      - run: pnpm check:test:markdown-rules
       - run: pnpm check:markdownlint-cli2
       - run: pnpm check:typescript-scripts
   native-package:
@@ -149,6 +149,9 @@ jobs:
       - name: Lint with Ultracite
         if: ${{ !matrix.alpine_container }}
         run: pnpm check:ultracite
+      - name: Check workflow inputs and run the regression tests
+        if: ${{ !matrix.alpine_container }}
+        run: pnpm exec run-p check:workflows check:test:workflows
       - name: Inspect the packaged GNU ELF
         if: matrix.inspect_gnu_elf
         shell: bash
