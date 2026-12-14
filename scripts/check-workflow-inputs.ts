@@ -133,8 +133,8 @@ const approvedActions = new Map(
         version: ""
       }
     },
-    "pnpm/action-setup@v4": {
-      commit: "b906affcce14559ad1aafd4ab0e942779e9f58b1",
+    "pnpm/action-setup@v6": {
+      commit: "73e46992e05b19abd31f2f3c20e0e7370d762115",
       inputs: {
         cache: "false",
         cache_dependency_path: "pnpm-lock.yaml",

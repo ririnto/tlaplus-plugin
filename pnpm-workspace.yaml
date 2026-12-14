@@ -1,22 +1,22 @@
 catalog:
-  "@types/node": ^24.19.2
-  cross-spawn: ^7.0.6
+  "@types/node": ^24.19.5
+  cross-spawn: ^8.0.0
   esbuild: ^0.28.2
   execa: ^10.2.1
   husky: ^9.1.7
-  markdownlint: ^0.42.1
-  markdownlint-cli2: ^0.24.1
-  npm-run-all2: ^9.0.4
-  oxfmt: ^0.78.0
-  oxlint: ^1.93.0
-  oxlint-tsgolint: ^7.0.2007
-  playwright: ^1.65.1
+  markdownlint: ^0.42.2
+  markdownlint-cli2: ^0.24.2
+  npm-run-all2: ^9.1.0
+  oxfmt: ^0.82.0
+  oxlint: ^1.97.0
+  oxlint-tsgolint: ^7.0.2009
+  playwright: ^1.66.0
   typescript: ^7.0.2
-  ultracite: ^8.2.0
+  ultracite: ^8.3.2
   yaml: ^2.9.1
 
 allowBuilds:
   esbuild: true
 
 overrides:
-  micromark-extension-math>katex: ^0.18.2
+  micromark-extension-math>katex: ^0.19.1

@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -79,7 +79,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: ${{ !matrix.alpine_container }}
       - uses: actions/setup-node@v7
         with:
@@ -118,9 +118,7 @@ jobs:
         shell: bash
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |-
-          npm version "$(node scripts/release-version.ts "$RELEASE_TAG")" --no-git-tag-version
-          node scripts/sync-optional-deps.ts
+        run: npm version "$(node scripts/release-version.ts "$RELEASE_TAG")" --no-git-tag-version
       - name: Build, pack, and test native packages
         if: ${{ !matrix.alpine_container && !matrix.visual_studio }}
         env:
@@ -231,9 +229,9 @@ jobs:
               run_pnpm install --frozen-lockfile
               npm test
               run_pnpm check:ultracite
-              readelf -lW npm/tlaplus-server | grep -F "Requesting program interpreter: /lib/ld-musl-"
-              readelf -dW npm/tlaplus-server
-              if readelf --version-info -W npm/tlaplus-server | grep -Fq "GLIBC_"; then
+              readelf -lW npm/platform/tlaplus-server | grep -F "Requesting program interpreter: /lib/ld-musl-"
+              readelf -dW npm/platform/tlaplus-server
+              if readelf --version-info -W npm/platform/tlaplus-server | grep -Fq "GLIBC_"; then
                 echo "The musl executable unexpectedly requires glibc symbols" >&2
                 exit 1
               fi
