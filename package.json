@@ -27,7 +27,7 @@
     "check:test:release": "node --test tests/npm-release.test.ts",
     "check:test:viewer": "playwright test --workers=2 --fully-parallel --output=target/behavior-viewer tests/behavior-viewer.test.ts",
     "check:test:workflows": "node --test tests/workflow-inputs.test.ts",
-    "check:tsc": "tsc",
+    "check:typecheck": "tsc",
     "check:typescript-scripts": "node scripts/check-typescript-scripts.ts",
     "check:ultracite": "ultracite check",
     "check:workflows": "node scripts/check-workflow-inputs.ts",
@@ -36,7 +36,7 @@
     "fix:ultracite": "ultracite fix",
     "pack": "npm run build && npm pack ./npm/main ./npm/platform",
     "prepare": "husky",
-    "test": "npm run check:tsc && npm run check:test:plugin && npm run test:consumer --",
+    "test": "npm run check:typecheck && npm run check:test:plugin && npm run test:consumer --",
     "test:consumer": "node tests/consumer-package.ts"
   },
   "devDependencies": {
