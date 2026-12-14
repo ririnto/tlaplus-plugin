@@ -4,13 +4,13 @@ import tla2sany.SANY
 import tlc2.TLC
 import kotlin.system.exitProcess
 
-internal const val WORKER_MODE = "--tla-worker"
-internal const val WORKER_ARGUMENTS = "--tla-arguments"
-
 internal object TlaWorker {
+    const val MODE: String = "--tla-worker"
+    const val ARGUMENTS: String = "--tla-arguments"
+
     fun run(args: List<String>) {
         val firstOption = args.getOrNull(1)
-        if (firstOption != WORKER_ARGUMENTS) {
+        if (firstOption != ARGUMENTS) {
             System.err.println("Unrecognized option: $firstOption")
             exitProcess(1)
         }

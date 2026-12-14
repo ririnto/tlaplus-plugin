@@ -96,7 +96,6 @@ for (const { name, result, heading, states } of cases) {
     await page
       .getByLabel("TLC result (.json)")
       .setInputFiles(resultFile(result));
-
     await expect(page.getByRole("heading", { level: 2 })).toHaveJSProperty(
       "textContent",
       heading
@@ -162,7 +161,6 @@ test("compares earlier states with a pinned loop state and restores adjacent cha
   await expect(page.getByText("0 changes between states")).toBeVisible();
   await expect(y.getByRole("cell")).toHaveText(["Missing", literal]);
   await expect(z.getByRole("cell")).toHaveText(["0", "Missing"]);
-
   await pin.press("Enter");
   await previous.press("Enter");
   await previous.press("Enter");
@@ -321,7 +319,6 @@ for (const { action, error, status } of shareCases) {
       },
       html.replace("</body>", "<script>connectViewer();</script></body>")
     );
-
     const app = page.frameLocator("iframe");
     const input = app.getByLabel("TLC result (.json)");
     const next = app.getByRole("button", { name: "Next", exact: true });
@@ -332,7 +329,6 @@ for (const { action, error, status } of shareCases) {
       await next.click();
     }
     await share.click();
-
     const hostRequest = page.locator("pre[data-id]");
     await hostRequest.waitFor();
     const id = Number(await hostRequest.getAttribute("data-id"));
@@ -349,7 +345,6 @@ for (const { action, error, status } of shareCases) {
         }
       }
     ]);
-
     if (action === "navigate") {
       await next.click();
       await expect(app.locator("#position")).toHaveValue("2");
@@ -359,7 +354,6 @@ for (const { action, error, status } of shareCases) {
       await input.setInputFiles(resultFile(numberedCounterexample));
       await app.getByRole("heading", { name: "Counterexample" }).waitFor();
     }
-
     await page.locator("iframe").evaluate(
       (iframe: HTMLIFrameElement, reply) => {
         iframe.contentWindow?.postMessage(reply, "*");

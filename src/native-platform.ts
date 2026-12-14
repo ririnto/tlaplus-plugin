@@ -6,7 +6,6 @@ export const linuxLibc = (): "glibc" | "musl" | null => {
   if (process.platform !== "linux") {
     return null;
   }
-
   const report = process.report.getReport();
   if (
     "header" in report &&
@@ -17,7 +16,6 @@ export const linuxLibc = (): "glibc" | "musl" | null => {
   ) {
     return "glibc";
   }
-
   if (
     "sharedObjects" in report &&
     Array.isArray(report.sharedObjects) &&
@@ -28,7 +26,6 @@ export const linuxLibc = (): "glibc" | "musl" | null => {
   ) {
     return "musl";
   }
-
   throw new Error("Cannot determine which Linux C library Node.js uses");
 };
 
@@ -41,6 +38,5 @@ export const nativePlatform = () => {
   if (libc === null) {
     return platform;
   }
-
   return `${platform}-${libc === "glibc" ? "gnu" : "musl"}`;
 };

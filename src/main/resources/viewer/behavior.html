@@ -335,16 +335,17 @@
               (Number(loop.groups.target) >= 1 &&
                 Number(loop.groups.target) <= trace.length))
           ) {
-            const stuttering = /^@!@!@STARTMSG 2218:4 @!@!@$/mu.test(output);
-            const deadlock = /^@!@!@STARTMSG 2114:1 @!@!@$/mu.test(output);
-            const message = loop
-              ? `The counterexample loops back to state ${Number(loop.groups.target)}.`
-              : stuttering
-                ? "The last state repeats indefinitely."
-                : deadlock
-                  ? "Deadlock in the last state."
-                  : "TLC reported a violation with a state trace.";
-            return { label: "Counterexample", message, trace };
+            return {
+              label: "Counterexample",
+              message: loop
+                ? `The counterexample loops back to state ${Number(loop.groups.target)}.`
+                : /^@!@!@STARTMSG 2218:4 @!@!@$/mu.test(output)
+                  ? "The last state repeats indefinitely."
+                  : /^@!@!@STARTMSG 2114:1 @!@!@$/mu.test(output)
+                    ? "Deadlock in the last state."
+                    : "TLC reported a violation with a state trace.",
+              trace
+            };
           }
           return {
             label: "Violation without a readable trace",
@@ -353,11 +354,14 @@
           };
         }
         if (payload.failed || payload.exitCode !== 0) {
-          const message =
-            payload.exitCode === null
-              ? "TLC stopped before it returned a behavior."
-              : `TLC returned exit code ${payload.exitCode} without a behavior. See the original result for diagnostics.`;
-          return { label: "Diagnostic failure", message, trace: [] };
+          return {
+            label: "Diagnostic failure",
+            message:
+              payload.exitCode === null
+                ? "TLC stopped before it returned a behavior."
+                : `TLC returned exit code ${payload.exitCode} without a behavior. See the original result for diagnostics.`,
+            trace: []
+          };
         }
         return {
           label: "No behavior",
@@ -399,13 +403,15 @@
           reference === null
             ? changes.length
             : Math.abs(end - changesThrough(reference));
-        const scope = reference === null ? "in trace" : "between states";
         const reverted =
           reference !== null &&
           count > 0 &&
           trace[reference].get(variable.value) ===
             trace[selected].get(variable.value);
-        changeCount.textContent = `${count} ${count === 1 ? "change" : "changes"} ${scope}${reverted ? " (matches reference again)" : ""}`;
+        changeCount.textContent =
+          `${count} ${count === 1 ? "change" : "changes"} ` +
+          (reference === null ? "in trace" : "between states") +
+          (reverted ? " (matches reference again)" : "");
         previousChange.disabled = before === undefined;
         nextChange.disabled = after === undefined;
         previousChange.onclick = () => render(before);
@@ -578,6 +584,13 @@
         }
       });
 
+      function postToHost(origin, message) {
+        window.parent.postMessage(
+          { jsonrpc: "2.0", ...message },
+          origin === "null" ? "*" : (origin ?? "*")
+        );
+      }
+
       function connectViewer() {
         if (window.parent === window) {
           return;
@@ -586,12 +599,6 @@
         let origin = null;
         let sequence = 1;
         let sharing = null;
-        function post(message) {
-          window.parent.postMessage(
-            { jsonrpc: "2.0", ...message },
-            origin === "null" ? "*" : (origin ?? "*")
-          );
-        }
         window.addEventListener("message", (event) => {
           const message = event.data;
           if (
@@ -609,16 +616,16 @@
             origin = event.origin;
             share.hidden =
               message.result.hostCapabilities.updateModelContext?.text == null;
-            post({ method: "ui/notifications/initialized" });
+            postToHost(origin, { method: "ui/notifications/initialized" });
           } else if (
             origin !== null &&
             message.method === "ui/resource-teardown"
           ) {
             share.hidden = true;
             sharing = null;
-            post({ id: message.id, result: {} });
+            postToHost(origin, { id: message.id, result: {} });
           } else if (origin !== null && message.method === "ping") {
-            post({ id: message.id, result: {} });
+            postToHost(origin, { id: message.id, result: {} });
           } else if (sharing && message.id === sharing.id && !message.method) {
             if (sharing.revision === revision) {
               status.textContent = message.error
@@ -635,7 +642,7 @@
           }
           sharing = { id: ++sequence, revision, state: selected + 1 };
           share.disabled = true;
-          post({
+          postToHost(origin, {
             id: sharing.id,
             method: "ui/update-model-context",
             params: {
@@ -652,7 +659,7 @@
             }
           });
         });
-        post({
+        postToHost(origin, {
           id: 1,
           method: "ui/initialize",
           params: {

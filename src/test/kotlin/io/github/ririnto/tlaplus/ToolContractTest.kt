@@ -6,6 +6,7 @@ import io.kotest.engine.concurrency.TestExecutionMode
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
+import java.io.IOException
 import java.nio.file.Files
 import kotlin.io.path.Path
 
@@ -39,6 +40,12 @@ class ToolContractTest : FunSpec({
         }.message shouldBe "MCP error -32602: Input validation error: Invalid arguments for tool tlaplus_mcp_tlc_check: " +
             "Must be an absolute path at fileName\nInvalid input: expected string, received number at extraOpts[0]\n" +
             "Invalid input: expected string, received boolean at extraOpts[1]"
+        shouldThrow<IllegalArgumentException> {
+            Tool.EXPLORE.input(mapOf("fileName" to null, "extraJavaOpts" to "bad", "behaviorLength" to 1.5))
+        }.message shouldBe "MCP error -32602: Input validation error: Invalid arguments for tool tlaplus_mcp_tlc_explore: " +
+            "Invalid input: expected string, received null at fileName\n" +
+            "Invalid input: expected array, received string at extraJavaOpts\n" +
+            "Invalid input: expected int, received number at behaviorLength"
     }
 
     test("SANY strips TLC-only and unknown input properties") {
@@ -49,26 +56,27 @@ class ToolContractTest : FunSpec({
     }
 
     val directory = tempdir().toPath()
+
     test("a trace must be a bounded nonempty regular file") {
         val trace = directory.resolve("behavior_0_0")
-        createTrace(directory).use { owned ->
-            shouldThrow<IllegalStateException> { readBehavior(owned) }
+        TlaRunner.createTrace(directory).use { owned ->
+            shouldThrow<IllegalStateException> { TlaRunner.readBehavior(owned) }
             Files.writeString(trace, "STATE_1 == x = 0\n")
-            readBehavior(owned) shouldBe "STATE_1 == x = 0\n"
+            TlaRunner.readBehavior(owned) shouldBe "STATE_1 == x = 0\n"
             Files.write(trace, ByteArray(2 * 1024 * 1024 + 1))
-            shouldThrow<IllegalStateException> { readBehavior(owned) }
+            shouldThrow<IllegalStateException> { TlaRunner.readBehavior(owned) }
         }
         Files.delete(trace)
         Files.createDirectory(trace)
-        shouldThrow<java.io.IOException> { createTrace(directory) }
+        shouldThrow<IOException> { TlaRunner.createTrace(directory) }
         Files.delete(trace)
         if (System.getProperty("os.name") == "Linux") {
-            createTrace(directory).use { owned ->
+            TlaRunner.createTrace(directory).use { owned ->
                 Files.writeString(trace, "STATE_1 == x = 0\n")
                 val moved = Files.move(trace, directory.resolve("original"))
                 Files.createSymbolicLink(trace, Files.writeString(directory.resolve("target"), "not the trace"))
-                readBehavior(owned) shouldBe "STATE_1 == x = 0\n"
-                shouldThrow<java.io.IOException> { createTrace(directory) }
+                TlaRunner.readBehavior(owned) shouldBe "STATE_1 == x = 0\n"
+                shouldThrow<IOException> { TlaRunner.createTrace(directory) }
                 Files.delete(moved)
             }
         }

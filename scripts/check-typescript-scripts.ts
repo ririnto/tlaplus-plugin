@@ -25,21 +25,22 @@ if (
   );
 }
 
-const files = execFileSync(
-  "git",
-  [
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "-z",
-    "--",
-    "*.cjs",
-    "*.mjs"
-  ],
-  { encoding: "utf-8" }
-);
-for (const file of new Set(files.split("\0"))) {
+for (const file of new Set(
+  execFileSync(
+    "git",
+    [
+      "ls-files",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "-z",
+      "--",
+      "*.cjs",
+      "*.mjs"
+    ],
+    { encoding: "utf-8" }
+  ).split("\0")
+)) {
   if (file !== "" && !Object.hasOwn(allowlist, file)) {
     process.stderr.write(
       `${JSON.stringify(file)}: use a TypeScript script or record the reason in scripts/typescript-script-allowlist.json.\n`

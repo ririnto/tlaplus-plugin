@@ -8,7 +8,15 @@ import tools.jackson.databind.json.JsonMapper
 
 @Component
 internal class TlaTools(private val runner: TlaRunner) {
-    private val json = JsonMapper.shared()
+    companion object {
+        fun textResult(text: String, failed: Boolean): CallToolResult =
+            CallToolResult.builder()
+                .content(listOf(TextContent.builder(text).build()))
+                .isError(failed)
+                .build()
+    }
+
+    private val json: JsonMapper = JsonMapper.shared()
 
     fun execute(tool: Tool, request: CallToolRequest): CallToolResult = try {
         val result = runner.run(tool, tool.input(request.arguments().orEmpty()))
@@ -17,6 +25,3 @@ internal class TlaTools(private val runner: TlaRunner) {
         textResult(error.message ?: error.toString(), true)
     }
 }
-
-internal fun textResult(text: String, failed: Boolean): CallToolResult =
-    CallToolResult.builder().content(listOf(TextContent.builder(text).build())).isError(failed).build()

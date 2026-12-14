@@ -15,7 +15,7 @@ import {
   Scalar,
   visit
 } from "yaml";
-import type { Alias, Node, YAMLMap, YAMLSeq } from "yaml";
+import type { Alias, Node, Pair, YAMLMap, YAMLSeq } from "yaml";
 
 interface ContextualDefault {
   readonly line: number;
@@ -152,17 +152,14 @@ const runnerNumber = (value: number): string => {
   if (!Number.isFinite(value) || value === 0) {
     return Object.is(value, -0) ? "-0" : String(value);
   }
-
   // NumberToken uses .NET G15, which rounds exact binary midpoints to even.
   const [bits] = new BigUint64Array(new Float64Array([Math.abs(value)]).buffer);
   const fractionUnit = 2n ** 52n;
   const exponent = Number(bits / fractionUnit);
   const binaryPower = Math.max(exponent, 1) - 1075;
-  const significand =
-    (bits % fractionUnit) + (exponent === 0 ? 0n : fractionUnit);
   const decimalPower = Number(value.toExponential().split("e").at(-1)) - 14;
   const numerator =
-    significand *
+    ((bits % fractionUnit) + (exponent === 0 ? 0n : fractionUnit)) *
     2n ** BigInt(Math.max(binaryPower, 0)) *
     10n ** BigInt(Math.max(-decimalPower, 0));
   const denominator =
@@ -191,7 +188,6 @@ const runnerScalarValue = (node: Scalar): unknown => {
   if (type !== Scalar.PLAIN) {
     return undefined;
   }
-
   switch (tag) {
     case "tag:yaml.org,2002:bool": {
       return typeof value === "boolean" ? value : undefined;
@@ -241,7 +237,15 @@ const runnerScalar = (node: unknown): string | null => {
   return null;
 };
 
-const localDefaults = (file: string, contents: string) => {
+const gitOutput = (
+  options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+  ...args: string[]
+): string | null => {
+  const result = spawnSync("git", args, { ...options, encoding: "utf-8" });
+  return result.status === 0 ? result.stdout : null;
+};
+
+const localRevision = (file: string, contents: string) => {
   const gitLocalVariables = spawnSync(
     "git",
     ["rev-parse", "--local-env-vars"],
@@ -261,48 +265,48 @@ const localDefaults = (file: string, contents: string) => {
     )
   );
   const workflowPath = realpathSync(file);
-  const cwd = path.dirname(workflowPath);
-  const git = (...args: string[]): string | null => {
-    const result = spawnSync("git", args, { cwd, encoding: "utf-8", env });
-    return result.status === 0 ? result.stdout : null;
-  };
-  const revision = git("rev-parse", "HEAD")?.trimEnd();
+  const options = { cwd: path.dirname(workflowPath), env };
+  const revision = gitOutput(options, "rev-parse", "HEAD")?.trimEnd();
   if (
     revision === undefined ||
     revision === "" ||
-    git("show", `${revision}:./${path.basename(workflowPath)}`) !== contents
+    gitOutput(
+      options,
+      "show",
+      `${revision}:./${path.basename(workflowPath)}`
+    ) !== contents
   ) {
     return null;
   }
+  return { options, revision };
+};
 
-  return (reference: string): Defaults | null => {
-    if (reference.split("/").includes("..") || reference.includes("\\")) {
-      return null;
-    }
-    const stem = `${revision}:${path.posix.join(reference.slice(2), "action")}`;
-    const manifest = git("show", `${stem}.yml`) ?? git("show", `${stem}.yaml`);
-    if (manifest === null) {
-      return null;
-    }
-    const doc = parseDocument(manifest);
-    const inputs = doc.get("inputs", true);
-    if (doc.errors.length > 0 || !isMap(inputs)) {
-      return null;
-    }
-
-    return Object.fromEntries(
-      inputs.items.flatMap(({ key, value }) =>
-        isScalar(key) && typeof key.value === "string" && isMap(value)
-          ? [
-              [
-                key.value.toLowerCase(),
-                runnerScalar(value.get("default", true))
-              ]
-            ]
-          : []
-      )
-    );
-  };
+const localDefaults = (
+  { options, revision }: NonNullable<ReturnType<typeof localRevision>>,
+  reference: string
+): Defaults | null => {
+  if (reference.split("/").includes("..") || reference.includes("\\")) {
+    return null;
+  }
+  const stem = `${revision}:${path.posix.join(reference.slice(2), "action")}`;
+  const manifest =
+    gitOutput(options, "show", `${stem}.yml`) ??
+    gitOutput(options, "show", `${stem}.yaml`);
+  if (manifest === null) {
+    return null;
+  }
+  const doc = parseDocument(manifest);
+  const inputs = doc.get("inputs", true);
+  if (doc.errors.length > 0 || !isMap(inputs)) {
+    return null;
+  }
+  return Object.fromEntries(
+    inputs.items.flatMap(({ key, value }) =>
+      isScalar(key) && typeof key.value === "string" && isMap(value)
+        ? [[key.value.toLowerCase(), runnerScalar(value.get("default", true))]]
+        : []
+    )
+  );
 };
 
 interface Anchor {
@@ -319,10 +323,18 @@ interface InputUse {
   readonly mappingAlias: Alias | null;
 }
 
-const workflowSyntax = (
+type Anchors = ReadonlyMap<Node, Anchor>;
+
+interface WorkflowSource {
+  readonly anchors: Anchors;
+  readonly file: string;
+  readonly lineCounter: LineCounter;
+}
+
+const workflowAnchors = (
   workflow: ReturnType<typeof parseDocument>,
   contents: string
-) => {
+): Anchors => {
   const offsets = new Map<string, number[]>();
   for (const token of new Parser().parse(contents)) {
     if (token.type === "document") {
@@ -351,106 +363,203 @@ const workflowSyntax = (
     Value(_key, node) {
       if (node.anchor !== undefined && node.range) {
         const previous = byName.get(node.anchor)?.offset ?? -1;
-        const offset =
-          offsets
-            .get(node.anchor)
-            ?.toSorted((a, b) => a - b)
-            .find((position) => position > previous) ?? node.range[0];
         const anchor = {
           aliases: [],
           definition: node,
           name: node.anchor,
-          offset
+          offset:
+            offsets
+              .get(node.anchor)
+              ?.toSorted((a, b) => a - b)
+              .find((position) => position > previous) ?? node.range[0]
         };
         byName.set(node.anchor, anchor);
         byNode.set(node, anchor);
       }
     }
   });
+  return byNode;
+};
 
-  const resolve = (node: unknown): unknown =>
-    isAlias(node) ? byNode.get(node)?.definition : node;
-  const field = (mapping: unknown, name: string) =>
-    isMap(mapping)
-      ? mapping.items.find(({ key }) => {
-          const node = resolve(key);
-          return (
-            isScalar(node) &&
-            typeof node.value === "string" &&
-            node.value.toLowerCase() === name
-          );
-        })
-      : undefined;
-  return { byNode, field, resolve };
+const resolve = (anchors: Anchors, node: unknown): unknown =>
+  isAlias(node) ? anchors.get(node)?.definition : node;
+
+const field = (anchors: Anchors, mapping: unknown, name: string) =>
+  isMap(mapping)
+    ? mapping.items.find(({ key }) => {
+        const node = resolve(anchors, key);
+        return (
+          isScalar(node) &&
+          typeof node.value === "string" &&
+          node.value.toLowerCase() === name
+        );
+      })
+    : undefined;
+
+const collectJob = (
+  steps: YAMLSeq,
+  owners: readonly unknown[],
+  anchors: Anchors,
+  groups: Map<YAMLMap, InputUse[]>,
+  readLocal: (reference: string) => Defaults | null
+): void => {
+  let sameRevision = true;
+  for (const stepNode of steps.items) {
+    const step = resolve(anchors, stepNode);
+    if (isMap(step)) {
+      const uses = field(anchors, step, "uses");
+      const withField = field(anchors, step, "with");
+      const inputs = resolve(anchors, withField?.value);
+      const reference =
+        runnerScalar(resolve(anchors, uses?.value)) ?? "(unresolved action)";
+      if (isMap(inputs) && withField) {
+        let defaults = approvedActions.get(reference)?.inputs ?? null;
+        if (sameRevision && reference.startsWith("./")) {
+          defaults = readLocal(reference);
+        }
+        const group = groups.get(inputs) ?? [];
+        group.push({
+          defaults,
+          mappingAlias:
+            [...owners, stepNode, withField.value].find(isAlias) ?? null,
+          nodes: [...owners, stepNode, withField.key, withField.value].filter(
+            isNode
+          ),
+          reference
+        });
+        groups.set(inputs, group);
+      }
+      if (uses || field(anchors, step, "run")) {
+        sameRevision &&=
+          reference === "actions/checkout@v7" &&
+          (!withField ||
+            (isMap(inputs) &&
+              !["repository", "ref", "path"].some((name) =>
+                field(anchors, inputs, name)
+              )));
+      }
+    } else {
+      sameRevision = false;
+    }
+  }
 };
 
 const collectInputUses = (
   workflow: ReturnType<typeof parseDocument>,
-  syntax: ReturnType<typeof workflowSyntax>,
+  anchors: Anchors,
   readLocal: (reference: string) => Defaults | null
 ): Map<YAMLMap, InputUse[]> => {
-  const { field, resolve } = syntax;
   const groups = new Map<YAMLMap, InputUse[]>();
-  const jobsField = field(workflow.contents, "jobs");
-  const jobs = resolve(jobsField?.value);
+  const jobsField = field(anchors, workflow.contents, "jobs");
+  const jobs = resolve(anchors, jobsField?.value);
   if (!isMap(jobs)) {
     return groups;
   }
-
-  const collectJob = (steps: YAMLSeq, owners: unknown[]): void => {
-    let sameRevision = true;
-    for (const stepNode of steps.items) {
-      const step = resolve(stepNode);
-      if (isMap(step)) {
-        const uses = field(step, "uses");
-        const withField = field(step, "with");
-        const inputs = resolve(withField?.value);
-        const reference =
-          runnerScalar(resolve(uses?.value)) ?? "(unresolved action)";
-        if (isMap(inputs) && withField) {
-          let defaults = approvedActions.get(reference)?.inputs ?? null;
-          if (sameRevision && reference.startsWith("./")) {
-            defaults = readLocal(reference);
-          }
-          const nodes = [
-            ...owners,
-            stepNode,
-            withField.key,
-            withField.value
-          ].filter(isNode);
-          const mappingAlias =
-            [...owners, stepNode, withField.value].find(isAlias) ?? null;
-          const group = groups.get(inputs) ?? [];
-          group.push({ defaults, mappingAlias, nodes, reference });
-          groups.set(inputs, group);
-        }
-        if (uses || field(step, "run")) {
-          sameRevision &&=
-            reference === "actions/checkout@v7" &&
-            (!withField ||
-              (isMap(inputs) &&
-                !["repository", "ref", "path"].some((name) =>
-                  field(inputs, name)
-                )));
-        }
-      } else {
-        sameRevision = false;
-      }
-    }
-  };
   for (const { value } of jobs.items) {
-    const stepsField = field(resolve(value), "steps");
-    const steps = resolve(stepsField?.value);
+    const stepsField = field(anchors, resolve(anchors, value), "steps");
+    const steps = resolve(anchors, stepsField?.value);
     if (isSeq(steps)) {
-      collectJob(steps, [
-        workflow.contents,
-        jobsField?.value,
-        value,
-        stepsField?.value
-      ]);
+      collectJob(
+        steps,
+        [workflow.contents, jobsField?.value, value, stepsField?.value],
+        anchors,
+        groups,
+        readLocal
+      );
     }
   }
   return groups;
+};
+
+const location = (
+  { file, lineCounter }: WorkflowSource,
+  position: Node | number
+) => {
+  const { line, col } = lineCounter.linePos(
+    typeof position === "number" ? position : (position.range?.[0] ?? 0)
+  );
+  return `${file}:${line}:${col}`;
+};
+
+const describeAnchor = (
+  source: WorkflowSource,
+  { aliases, name, offset }: Anchor
+): string =>
+  aliases.length === 0
+    ? `Anchor &${name} leaves with the removed line.`
+    : `Anchor &${name} at ${location(source, offset)} has alias uses at ${aliases.map((alias) => location(source, alias)).join(", ")}.`;
+
+const reportInput = (
+  source: WorkflowSource,
+  { key, value }: Pair,
+  group: readonly InputUse[]
+): void => {
+  const input = resolve(source.anchors, key);
+  const literal = runnerScalar(resolve(source.anchors, value));
+  if (
+    !isNode(key) ||
+    !isScalar(input) ||
+    typeof input.value !== "string" ||
+    literal === null
+  ) {
+    return;
+  }
+  const name = input.value.toLowerCase();
+  const equal = group.filter(({ defaults }) => defaults?.[name] === literal);
+  const shared = equal.length !== group.length;
+  const emitted = new Set<string>();
+  for (const use of equal) {
+    const anchors = new Set(
+      [...use.nodes, key, value]
+        .filter(isNode)
+        .map((node) => source.anchors.get(node))
+        .filter((anchor) => anchor !== undefined)
+    );
+    const usedAnchors = [...anchors].filter(
+      ({ aliases }) => aliases.length > 0
+    );
+    let category = "omit";
+    if (isAlias(value)) {
+      category = "hand-edit";
+    } else if (shared) {
+      category = "shared-definition";
+    } else if (usedAnchors.length > 0) {
+      category = "hand-edit";
+    }
+    let reportAt = key;
+    let guidance = "Omit the redundant input.";
+    if (use.mappingAlias) {
+      reportAt = use.mappingAlias;
+      guidance = `Detach this step's mapping at the alias use and leave the shared definition at ${location(source, key)}.`;
+    } else if (isAlias(value)) {
+      reportAt = value;
+      guidance =
+        "Edit the input at this alias use and preserve the anchor and its other consumers.";
+    } else if (category !== "omit") {
+      guidance =
+        "Preserve the anchor and its consumers when editing the input.";
+    }
+    const id = `${location(source, reportAt)}: R35 ${use.reference} ${input.value} [${category}]`;
+    if (!emitted.has(id)) {
+      emitted.add(id);
+      const details = (
+        category === "omit"
+          ? [...anchors].filter(
+              ({ definition }) => definition === key || definition === value
+            )
+          : usedAnchors
+      ).map((anchor) => describeAnchor(source, anchor));
+      if (shared) {
+        details.unshift(
+          `Consumers: ${[...new Set(group.map(({ reference }) => reference))].join(", ")}.`
+        );
+      }
+      process.stderr.write(
+        `${id} Matches documented default ${JSON.stringify(literal)}. ${[guidance, ...details].join(" ")}\n`
+      );
+      process.exitCode = 1;
+    }
+  }
 };
 
 const checkWorkflow = (file: string): void => {
@@ -463,107 +572,21 @@ const checkWorkflow = (file: string): void => {
     }
     process.exitCode = 1;
   } else if (workflow.directives?.yaml.version !== "1.1") {
-    const syntax = workflowSyntax(workflow, contents);
-    let local: ReturnType<typeof localDefaults> | undefined;
-    const groups = collectInputUses(workflow, syntax, (reference) => {
+    const source = {
+      file,
+      lineCounter,
+      anchors: workflowAnchors(workflow, contents)
+    };
+    let local: ReturnType<typeof localRevision> | undefined;
+    const groups = collectInputUses(workflow, source.anchors, (reference) => {
       if (local === undefined) {
-        local = localDefaults(file, contents);
+        local = localRevision(file, contents);
       }
-      return local?.(reference) ?? null;
+      return local === null ? null : localDefaults(local, reference);
     });
-
-    const location = (offset: number) => {
-      const { line, col } = lineCounter.linePos(offset);
-      return `${file}:${line}:${col}`;
-    };
-    const locateNode = (node: Node) => location(node.range?.[0] ?? 0);
-    const describeAnchor = ({ aliases, name, offset }: Anchor): string =>
-      aliases.length === 0
-        ? `Anchor &${name} leaves with the removed line.`
-        : `Anchor &${name} at ${location(offset)} has alias uses at ${aliases.map(locateNode).join(", ")}.`;
-
-    const report = (
-      key: Node,
-      value: unknown,
-      input: string,
-      literal: string,
-      group: readonly InputUse[]
-    ): void => {
-      const name = input.toLowerCase();
-      const equal = group.filter(
-        ({ defaults }) => defaults?.[name] === literal
-      );
-      const shared = equal.length !== group.length;
-      const emitted = new Set<string>();
-      for (const use of equal) {
-        const anchors = new Set(
-          [...use.nodes, key, value]
-            .filter(isNode)
-            .map((node) => syntax.byNode.get(node))
-            .filter((anchor) => anchor !== undefined)
-        );
-        const usedAnchors = [...anchors].filter(
-          ({ aliases }) => aliases.length > 0
-        );
-        let category = "omit";
-        if (isAlias(value)) {
-          category = "hand-edit";
-        } else if (shared) {
-          category = "shared-definition";
-        } else if (usedAnchors.length > 0) {
-          category = "hand-edit";
-        }
-
-        let reportAt = key;
-        let guidance = "Omit the redundant input.";
-        if (use.mappingAlias) {
-          reportAt = use.mappingAlias;
-          guidance = `Detach this step's mapping at the alias use and leave the shared definition at ${locateNode(key)}.`;
-        } else if (isAlias(value)) {
-          reportAt = value;
-          guidance =
-            "Edit the input at this alias use and preserve the anchor and its other consumers.";
-        } else if (category !== "omit") {
-          guidance =
-            "Preserve the anchor and its consumers when editing the input.";
-        }
-        const id = `${locateNode(reportAt)}: R35 ${use.reference} ${input} [${category}]`;
-        if (!emitted.has(id)) {
-          emitted.add(id);
-
-          const details =
-            category === "omit"
-              ? [...anchors]
-                  .filter(
-                    ({ definition }) =>
-                      definition === key || definition === value
-                  )
-                  .map(describeAnchor)
-              : usedAnchors.map(describeAnchor);
-          if (shared) {
-            const actionRefs = new Set(group.map(({ reference }) => reference));
-            details.unshift(`Consumers: ${[...actionRefs].join(", ")}.`);
-          }
-          process.stderr.write(
-            `${id} Matches documented default ${JSON.stringify(literal)}. ${[guidance, ...details].join(" ")}\n`
-          );
-          process.exitCode = 1;
-        }
-      }
-    };
-
     for (const [mapping, group] of groups) {
-      for (const { key, value } of mapping.items) {
-        const input = syntax.resolve(key);
-        const literal = runnerScalar(syntax.resolve(value));
-        if (
-          isNode(key) &&
-          isScalar(input) &&
-          typeof input.value === "string" &&
-          literal !== null
-        ) {
-          report(key, value, input.value, literal, group);
-        }
+      for (const pair of mapping.items) {
+        reportInput(source, pair, group);
       }
     }
   }

@@ -12,7 +12,6 @@ import { tlaVersion } from "./tla-version.ts";
  */
 export const root = fileURLToPath(new URL("../", import.meta.url));
 const { version } = await readPackageManifest(path.join(root, "package.json"));
-const tlaRelease = `https://github.com/tlaplus/tlaplus/releases/download/v${tlaVersion}/tla2tools.jar`;
 
 /**
  * Runs Maven from the repository root with the package version.
@@ -52,9 +51,10 @@ export const prepareTlaLibrary = async () => {
     )) {
       throw error;
     }
-    const response = await fetch(tlaRelease, {
-      signal: AbortSignal.timeout(120_000)
-    });
+    const response = await fetch(
+      `https://github.com/tlaplus/tlaplus/releases/download/v${tlaVersion}/tla2tools.jar`,
+      { signal: AbortSignal.timeout(120_000) }
+    );
     if (!response.ok) {
       throw new Error(`TLA+ download failed with HTTP ${response.status}`, {
         cause: error
