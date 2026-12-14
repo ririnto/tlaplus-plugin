@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
+  accessSync,
+  appendFileSync,
+  constants,
   cpSync,
   existsSync,
   mkdirSync,
@@ -9,6 +12,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -156,9 +160,7 @@ const scenario = (template = packs) => {
       PATH: `${bin}${path.delimiter}${baseEnv.PATH}`,
       REAL_GIT_PATH: baseEnv.PATH,
       ARTIFACTS: artifacts,
-      FIXTURE: workspace,
-      FIXTURE_NODE: process.execPath,
-      FIXTURE_SHIM: shim
+      FIXTURE: workspace
     }),
     stageRecords: () =>
       readRecords(path.join(artifacts, "npm-stage", "submissions.ndjson")).map(
@@ -198,6 +200,24 @@ const registryState = (
     ])
   );
 };
+
+await test("native package checks require the runner's platform", async () => {
+  const file = path.join(repo, "scripts/native-runtime.ts");
+  const options = { cwd: tmpdir(), env: baseEnv };
+  const { stdout } = await run(process.execPath, [file], options);
+  assert.deepEqual(JSON.parse(stdout), {
+    platform: nativePlatform(),
+    node: process.execPath
+  });
+  await run(process.execPath, [file, nativePlatform()], options);
+  const { stderr } = await run(
+    process.execPath,
+    [file, "wrong-platform"],
+    options,
+    1
+  );
+  assert.match(stderr, /does not match wrong-platform/u);
+});
 
 await describe("release versions", { concurrency: 2 }, async () => {
   await Promise.all(
@@ -244,6 +264,7 @@ await describe(
     });
     before(async () => {
       root = realpathSync(mkdtempSync(path.join(tmpdir(), "tlaplus-release-")));
+      accessSync(shim, constants.X_OK);
       packs = path.join(root, "packs");
       source = path.join(root, "source");
       bin = path.join(root, "bin");
@@ -289,11 +310,7 @@ await describe(
       );
       mkdirSync(bin);
       for (const command of ["npm", "git", "gh", "env"]) {
-        writeFileSync(
-          path.join(bin, command),
-          '#!/bin/sh\nexec "$FIXTURE_NODE" "$FIXTURE_SHIM" "$0" "$@"\n',
-          { mode: 0o755 }
-        );
+        symlinkSync(shim, path.join(bin, command));
       }
       mkdirSync(path.join(packs, "npm-release"));
       const { stdout } = await runRelease(packs, baseEnv, "prepare");
@@ -315,7 +332,7 @@ await describe(
         paths
       );
       assert.equal(manifest.holdingTag, holding);
-      await invoke("stage");
+      await invoke("stage", 0, { FIXTURE_NPM_VERSION: "11.15.0" });
       const submitted = stageRecords().filter(
         (record) => record.state === "submitted"
       );
@@ -368,6 +385,14 @@ await describe(
       writeFileSync(first, readFileSync(path.join(artifacts, paths[1])));
       const { stderr: wrongIdentity } = await invoke("stage", 1);
       assert.ok(wrongIdentity.includes(names[0]));
+      assert.deepEqual(calls("npm", "stage"), []);
+    });
+
+    await test("rejects a tarball changed after preflight before the first submission", async () => {
+      const { artifacts, calls, invoke } = scenario();
+      appendFileSync(path.join(artifacts, paths[0]), Buffer.alloc(1));
+      const { stderr } = await invoke("stage", 1);
+      assert.match(stderr, /Release metadata does not match/u);
       assert.deepEqual(calls("npm", "stage"), []);
     });
 
@@ -485,7 +510,7 @@ await describe(
         await invoke("release", 1, { MOVED_TAG: "mismatch" });
         assert.deepEqual(smokeCalls(), [smoke, smoke]);
         assert.deepEqual(calls("gh"), []);
-        await invoke("release");
+        await invoke("release", 0, { ANNOTATED_TAG: "1" });
         assert.deepEqual(smokeCalls(), [smoke, smoke, smoke]);
         assert.deepEqual(calls("gh", "release", "create"), [
           [

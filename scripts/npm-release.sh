@@ -13,8 +13,9 @@ fi
 mode=$1
 git_tag=$2
 root=$(cd "$3" && pwd -P)
-version=$(node scripts/release-version.ts "$git_tag")
-tools_tag=$(node --input-type=module -e 'import { tlaDistTag } from "./scripts/tla-version.ts"; console.log(tlaDistTag)')
+release=$(node scripts/release-version.ts "$git_tag" --json)
+version=$(jq -er .version <<<"$release")
+tools_tag=$(jq -er .toolsTag <<<"$release")
 holding_tag="staged-$version"
 commit=$(git rev-parse HEAD)
 main=$(jq -er .name package.json)
@@ -50,8 +51,8 @@ make_manifest() {
   local platform platforms dependencies
   local entries=()
   platforms=$(jq -er '.include | map(.platform) | sort[]' .github/package-matrix.json)
-  dependencies=$(jq -nc --arg main "$main" --arg version "$version" --arg platforms "$platforms" '
-    $platforms | split("\n") | map({key: ($main + "-" + .), value: $version}) | from_entries')
+  dependencies=$(jq -nc --arg main "$main" --arg version "$version" --arg platforms "$platforms" \
+    '$platforms | split("\n") | map({key: ($main + "-" + .), value: $version}) | from_entries')
   while IFS= read -r platform; do
     add_tarball "$main-$platform" "npm-package-$platform/$stem-$platform-"
   done <<<"$platforms"
@@ -78,18 +79,7 @@ if [ "$mode" = stage ]; then
     fail "Refusing a repeated submission. Reconcile stage IDs and registry state from the original attempt."
   fi
   npm_version=$(npm --version)
-  node -e '
-    const minimum = (version, major, minor) => {
-      const [actualMajor, actualMinor] = version.split(".").map(Number);
-      return actualMajor > major || (actualMajor === major && actualMinor >= minor);
-    };
-    const node = process.versions.node;
-    const npm = process.argv[1];
-    console.log("Staging toolchain: Node %s, npm %s", node, npm);
-    if (!minimum(node, 22, 14) || !minimum(npm, 11, 15)) {
-      throw new Error("npm staging requires Node 22.14.0 or later and npm 11.15.0 or later");
-    }
-  ' "$npm_version"
+  node scripts/check-npm-staging.ts "$npm_version"
   mkdir -p "$root/npm-stage"
   (
     set -o noclobber
@@ -102,9 +92,8 @@ if [ "$mode" = stage ]; then
     jq -c --arg version "$version" '. + {version:$version,state:"attempting"}' <<<"$pkg" | tee -a "$submissions"
     if output=$(npm stage publish "$root/$tarball" --access public --tag "$holding_tag" \
       --registry "$registry" --provenance --json --fetch-retries=0); then
-      if stage_id=$(jq -er --arg name "$name" --arg version "$version" --argjson expected "$pkg" '
-        .[$name] | select(.name == $name and .version == $version and .integrity == $expected.integrity and .shasum == $expected.shasum)
-        | .stageId | strings | select(test("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"))' <<<"$output"); then
+      if stage_id=$(jq -er --arg version "$version" --argjson expected "$pkg" \
+        -f scripts/npm-stage-id.jq <<<"$output"); then
         jq -c --arg version "$version" --arg stageId "$stage_id" \
           '. + {version:$version,state:"submitted",stageId:$stageId}' <<<"$pkg" | tee -a "$submissions"
         reason=
@@ -124,12 +113,7 @@ if [ "$mode" = stage ]; then
   exit
 fi
 
-if ! jq -es --argjson manifest "$expected" '
-  map(select(.state == "submitted")) as $submitted
-  | ($submitted | map({name, tarball, integrity, shasum})) == $manifest.packages
-    and ($submitted | all(.version == $manifest.version and (.stageId | type == "string")))
-    and ($submitted | map(.stageId) | unique | length) == ($manifest.packages | length)
-' "$submissions" >>"$check_log"; then
+if ! jq -es --argjson manifest "$expected" -f scripts/npm-submissions.jq "$submissions" >>"$check_log"; then
   fail "Expected a confirmed submission for every package in the release manifest"
 fi
 
@@ -139,15 +123,8 @@ read_tags() {
 
 check_aliases() {
   local name=$1 tags=$2 requirements=$3
-  if ! jq -e --arg version "$version" --arg toolsTag "$tools_tag" --arg requirements "$requirements" '
-    def date: capture("^[0-9]+\\.[0-9]+\\.[0-9]+-(?<calver>[0-9]{1,4}\\.[0-9]+\\.[0-9]+\\.[0-9]+)$").calver
-      | split(".") | map(tonumber);
-    type == "object" and ([.latest, .[$toolsTag]] | all(
-      if $requirements == "exact" then . == $version
-      else . == null or . == $version or ((date // error("Unrecognized release version")) < ($version | date))
-      end
-    ))
-  ' <<<"$tags" >>"$check_log"; then
+  if ! jq -e --arg version "$version" --arg toolsTag "$tools_tag" --arg requirements "$requirements" \
+    -f scripts/npm-dist-tags.jq <<<"$tags" >>"$check_log"; then
     printf '%s\n' "$tags" >&2
     fail "Cannot use $name@$version with these consumer tags (expected $requirements)"
   fi
@@ -201,11 +178,12 @@ promote)
   ;;
 release)
   check_registry all exact
-  platform=$(node --input-type=module -e 'import { nativePlatform } from "./src/native-platform.ts"; console.log(nativePlatform())')
+  runtime=$(node scripts/native-runtime.ts)
+  platform=$(jq -er .platform <<<"$runtime")
   (
     smoke_home=$(mktemp -d)
     trap 'rm -rf -- "$smoke_home"' EXIT
-    node_bin=$(node -p 'process.execPath')
+    node_bin=$(jq -er .node <<<"$runtime")
     env -i HOME="$smoke_home" PATH="${node_bin%/*}" \
       "$node_bin" scripts/registry-smoke.ts "$version" "$tools_tag" "$platform" "$registry"
   )
@@ -213,7 +191,16 @@ release)
   repo=ririnto/tlaplus-plugin
   ref="refs/tags/$git_tag"
   remote_refs=$(git ls-remote --exit-code "https://github.com/$repo.git" "$ref" "$ref^{}")
-  remote_commit=$(awk -v tag="$ref" '$2 == tag {base=$1} $2 == tag "^{}" {peeled=$1} END {print peeled ? peeled : base}' <<<"$remote_refs")
+  remote_commit=
+  while read -r oid name; do
+    case "$name" in
+    "$ref") remote_commit=$oid ;;
+    "$ref^{}")
+      remote_commit=$oid
+      break
+      ;;
+    esac
+  done <<<"$remote_refs"
   if [ "$remote_commit" != "$commit" ]; then
     fail "Remote tag $git_tag does not resolve to $commit"
   fi

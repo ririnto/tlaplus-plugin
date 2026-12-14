@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -5,8 +6,8 @@ import path from "node:path";
 
 import { object, releaseManifest } from "./npm-release-data.ts";
 
-const [invoked, ...args] = process.argv.slice(2);
-const cmd = path.basename(invoked);
+const cmd = path.basename(process.argv[1]);
+const args = process.argv.slice(2);
 const { ARTIFACTS: artifacts, FIXTURE: fixture } = process.env;
 const registry = "https://registry.npmjs.org";
 assert.ok(artifacts !== undefined && fixture !== undefined);
@@ -42,7 +43,12 @@ if (cmd === "git" && args[0] === "rev-parse" && args[1] === "HEAD") {
       ref,
       `${ref}^{}`
     ]);
-    console.log(`${process.env.MOVED_TAG ?? manifest.commit}\t${ref}`);
+    if (process.env.ANNOTATED_TAG === "1") {
+      console.log(`tag-object\t${ref}`);
+      console.log(`${manifest.commit}\t${ref}^{}`);
+    } else {
+      console.log(`${process.env.MOVED_TAG ?? manifest.commit}\t${ref}`);
+    }
   } else if (cmd === "gh") {
     assert.deepEqual(args.slice(0, 2), ["release", "create"]);
   } else if (cmd === "env") {

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 
 const run = async (args: string[], env = process.env) =>
-  await execa("pnpm", ["run", "lint:workflows", ...args], {
+  await execa("pnpm", ["run", "check:workflows", ...args], {
     cwd: fileURLToPath(new URL("..", import.meta.url)),
     extendEnv: false,
     reject: false,
