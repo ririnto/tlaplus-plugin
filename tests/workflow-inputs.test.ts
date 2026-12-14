@@ -95,11 +95,9 @@ jobs:
           fetch-depth: 1.0000000000000051
 `;
     writeFileSync(file, controls);
-
     const passing = await run([empty, comments, noJobs, noSteps, file]);
     assert.equal(passing.exitCode, 0, passing.stderr);
     assert.equal(identifiers(passing.stderr).length, 0);
-
     writeFileSync(
       file,
       `${controls}      - uses: *checkout
@@ -174,14 +172,12 @@ jobs:
       new Set(diagnostics.map((entry) => JSON.stringify(entry))),
       new Set(expected.map((entry) => JSON.stringify(entry)))
     );
-
     const listing = await run(["--metadata"]);
     assert.equal(listing.exitCode, 0, listing.stderr);
     assert.match(
       listing.stdout,
       /\bactions\/checkout@v7 repository contextual\b/u
     );
-
     writeFileSync(
       file,
       `jobs:
@@ -285,7 +281,6 @@ jobs:
           fetch-depth: !!float 0x1
 `
     );
-
     const result = await run([file]);
     assert.equal(result.exitCode, 1, result.stderr);
     const diagnostics = identifiers(result.stderr);

@@ -10,15 +10,18 @@ if (process.platform === "win32") {
   if (SystemRoot === undefined) {
     throw new TypeError("SystemRoot is required to locate where.exe");
   }
-  const where = path.join(SystemRoot, "System32", "where.exe");
-  const installed = spawnSync(where, ["/q", "$PATH:tlaplus-mcp"]).status === 0;
   child = spawn(
     ComSpec ?? "cmd.exe",
     [
       "/d",
       "/s",
       "/c",
-      installed ? "tlaplus-mcp" : "npx -y @tlaplus-mcp/tlaplus-mcp"
+      spawnSync(path.join(SystemRoot, "System32", "where.exe"), [
+        "/q",
+        "$PATH:tlaplus-mcp"
+      ]).status === 0
+        ? "tlaplus-mcp"
+        : "npx -y @tlaplus-mcp/tlaplus-mcp"
     ],
     {
       ...options,

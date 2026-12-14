@@ -22,7 +22,6 @@ main=$(jq -er .name package.json)
 stem=${main#@}
 stem=${stem/\//-}
 registry=https://registry.npmjs.org
-manifest="$root/npm-release/manifest.json"
 submissions="$root/npm-stage/submissions.ndjson"
 check_log="$root/npm-release-checks.log"
 
@@ -69,7 +68,7 @@ if [ "$mode" = prepare ]; then
 fi
 
 expected=$(make_manifest)
-if [ "$(jq -cS . "$manifest")" != "$(jq -cS . <<<"$expected")" ]; then
+if [ "$(jq -cS . "$root/npm-release/manifest.json")" != "$(jq -cS . <<<"$expected")" ]; then
   fail "Release metadata does not match this checkout, tag and tarball set"
 fi
 packages=$(jq -c '.packages[]' <<<"$expected")

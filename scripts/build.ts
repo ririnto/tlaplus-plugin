@@ -76,17 +76,17 @@ try {
   await cp(path.join(skills, "skills"), path.join(stage, "skills"), {
     recursive: true
   });
-  const skillEntries = await readdir(path.join(stage, "skills"), {
-    withFileTypes: true
-  });
-  await Array.fromAsync(skillEntries, async (entry) => {
-    if (entry.isDirectory()) {
-      await cp(
-        path.join(skills, "LICENSE"),
-        path.join(stage, "skills", entry.name, "LICENSE")
-      );
+  await Array.fromAsync(
+    await readdir(path.join(stage, "skills"), { withFileTypes: true }),
+    async (entry) => {
+      if (entry.isDirectory()) {
+        await cp(
+          path.join(skills, "LICENSE"),
+          path.join(stage, "skills", entry.name, "LICENSE")
+        );
+      }
     }
-  });
+  );
   await mkdir(dist);
   await cp(
     path.join(vscode, "resources/knowledgebase"),
@@ -103,12 +103,13 @@ try {
   await rm(knowledge, { recursive: true, force: true });
   await cp(path.join(dist, "knowledgebase"), knowledge, { recursive: true });
   const articles = await readdir(knowledge, { withFileTypes: true });
-  const names = articles
-    .filter((article) => article.isFile() && article.name.endsWith(".md"))
-    .map((article) => article.name);
   await writeFile(
     path.join(knowledge, "index.txt"),
-    `${names.toSorted().join("\n")}\n`
+    `${articles
+      .filter((article) => article.isFile() && article.name.endsWith(".md"))
+      .map((article) => article.name)
+      .toSorted()
+      .join("\n")}\n`
   );
   runMaven(["-Pnative", "package", "native:compile-no-fork"]);
   const platform = nativePlatform();
@@ -180,7 +181,6 @@ try {
       2
     )}\n`
   );
-
   await build({
     absWorkingDir: root,
     bundle: true,

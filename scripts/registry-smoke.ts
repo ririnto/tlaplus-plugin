@@ -5,6 +5,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import type { Writable } from "node:stream";
 import { setTimeout } from "node:timers/promises";
 
 const [version, tag, platform, registry = "https://registry.npmjs.org"] =
@@ -37,6 +38,36 @@ const object = (value: unknown): Record<string, unknown> => {
 const array = (value: unknown): readonly unknown[] => {
   assert.ok(Array.isArray(value));
   return value;
+};
+
+interface Connection {
+  readonly stdin: Writable;
+  readonly responses: AsyncIterator<string, undefined, undefined>;
+}
+
+const send = (stdin: Writable, message: Record<string, unknown>) =>
+  stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+
+/**
+ * @param connection MCP stdio streams.
+ * @param id JSON-RPC request ID.
+ * @param method MCP method to call.
+ * @param params Method parameters.
+ * @returns JSON-RPC result.
+ */
+const request = async (
+  connection: Connection,
+  id: number,
+  method: string,
+  params: Record<string, unknown>
+): Promise<Record<string, unknown>> => {
+  send(connection.stdin, { id, method, params });
+  const response = await connection.responses.next();
+  assert.equal(response.done, false, `MCP ended before ${method}`);
+  const reply = object(JSON.parse(response.value));
+  assert.equal(reply.id, id);
+  assert.equal(reply.error, undefined, JSON.stringify(reply.error));
+  return object(reply.result);
 };
 
 /** @param deadline Last time to start a registry lookup, in milliseconds. */
@@ -135,7 +166,6 @@ try {
     throw install.error;
   }
   assert.equal(install.status, 0, "Public npm install failed");
-
   const scope = path.join(work, "node_modules", "@tlaplus-mcp");
   const installed = await readdir(scope);
   const packages = ["tlaplus-mcp", nativeName];
@@ -149,7 +179,6 @@ try {
       assert.equal(object(JSON.parse(manifest)).version, version, name);
     })
   );
-
   const child = spawn(
     process.execPath,
     [npm, "exec", "--offline", "--", "tlaplus-mcp"],
@@ -161,39 +190,19 @@ try {
     }
   );
   const exited: Promise<unknown[]> = once(child, "exit");
-  const responses: AsyncIterator<string, undefined, undefined> =
-    createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  /** @param message JSON-RPC message. */
-  const send = (message: Record<string, unknown>) =>
-    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-  /**
-   * @param id JSON-RPC request ID.
-   * @param method MCP method to call.
-   * @param params Method parameters.
-   * @returns JSON-RPC result.
-   */
-  const request = async (
-    id: number,
-    method: string,
-    params: Record<string, unknown>
-  ): Promise<Record<string, unknown>> => {
-    send({ id, method, params });
-    const response = await responses.next();
-    assert.equal(response.done, false, `MCP ended before ${method}`);
-    const reply = object(JSON.parse(response.value));
-    assert.equal(reply.id, id);
-    assert.equal(reply.error, undefined, JSON.stringify(reply.error));
-    return object(reply.result);
+  const connection: Connection = {
+    stdin: child.stdin,
+    responses: createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   };
   try {
-    const hello = await request(1, "initialize", {
+    const hello = await request(connection, 1, "initialize", {
       protocolVersion: "2025-11-25",
       capabilities: {},
       clientInfo: { name: "npm-registry-smoke", version: "1" }
     });
     assert.equal(object(hello.serverInfo).version, version);
-    send({ method: "notifications/initialized" });
-    const { tools } = await request(2, "tools/list", {});
+    send(connection.stdin, { method: "notifications/initialized" });
+    const { tools } = await request(connection, 2, "tools/list", {});
     assert.deepEqual(
       array(tools)
         .map((tool) => {
@@ -210,9 +219,10 @@ try {
       ]
     );
     const uri = "tlaplus://knowledge/tlc-config-files.md";
-    const { contents } = await request(3, "resources/read", { uri });
-    const [first] = array(contents);
-    const article = object(first);
+    const { contents } = await request(connection, 3, "resources/read", {
+      uri
+    });
+    const article = object(array(contents)[0]);
     assert.equal(article.uri, uri);
     assert.equal(
       article.text,

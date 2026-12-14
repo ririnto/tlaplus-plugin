@@ -19,7 +19,6 @@ await test("editor plugin manifests and marketplace catalogs agree on the versio
     version.length > 0,
     ".claude-plugin/plugin.json has an empty version"
   );
-
   await Promise.all(
     [".codex-plugin/plugin.json", ".cursor-plugin/plugin.json"].map(
       async (file) => {
@@ -28,7 +27,6 @@ await test("editor plugin manifests and marketplace catalogs agree on the versio
       }
     )
   );
-
   await Promise.all(
     [".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json"].map(
       async (file) => {
@@ -49,7 +47,6 @@ await test("editor plugin manifests and marketplace catalogs agree on the versio
       }
     )
   );
-
   const file = ".cursor-plugin/marketplace.json";
   const { metadata } = await readManifest(path.join(root, file));
   assert.partialDeepStrictEqual(metadata, { version }, file);
@@ -99,7 +96,6 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
               "process.stderr.write('fixture stderr\\n');\n" +
               "process.exitCode = 23;\n"
           );
-
           const bin = path.join(cwd, "bin");
           mkdirSync(bin);
           const windows = process.platform === "win32";
@@ -117,7 +113,6 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
           if (windows) {
             writeFileSync(path.join(cwd, "npx.cmd"), "");
           }
-
           for (const name of selected === "npx"
             ? ["npx"]
             : ["npx", "tlaplus-mcp"]) {

@@ -14,7 +14,7 @@ echo "Alpine $(cat /etc/alpine-release)"
 native-image --version
 mvn --version
 
-if ! command -v pnpm >/dev/null; then
+if [ -z "$(command -v pnpm)" ]; then
   corepack enable pnpm
 fi
 pnpm install --frozen-lockfile

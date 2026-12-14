@@ -10,9 +10,6 @@ import { nativePlatform } from "./native-platform.ts";
 const executable =
   process.platform === "win32" ? "tlaplus-server.exe" : "tlaplus-server";
 const platform = nativePlatform();
-const localServer = fileURLToPath(
-  new URL(executable, new URL("../native/", import.meta.url))
-);
 
 let serverPath: string;
 try {
@@ -20,7 +17,9 @@ try {
     `@tlaplus-mcp/tlaplus-mcp-${platform}/${executable}`
   );
 } catch {
-  serverPath = localServer;
+  serverPath = fileURLToPath(
+    new URL(`../native/${executable}`, import.meta.url)
+  );
 }
 
 const server = spawn(serverPath, [`-Djava.io.tmpdir=${tmpdir()}`], {
