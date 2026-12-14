@@ -155,11 +155,12 @@ The build writes the main package to `npm/main/` and the current platform packag
 The main package pins all seven native packages to its own version.
 The private workspace keeps the development catalog out of both tarballs.
 
-Use `yyyy.MM.dd-seq` for the plugin version, for example `2026.11.28-1`.
-Pad the UTC date fields and start each day's sequence at `1` without leading zeroes.
-Start a release by pushing a Git tag with that version.
-The publish workflow uses the TLA+ tools version and an unpadded, dot-separated date and sequence for the npm version, for example `1.7.4-2026.11.28.1`.
-The Git tag and GitHub release use the plugin version.
+Use `YYYY.M.D-seq` for the plugin version, Git tag, and GitHub release.
+Use a real UTC date with a four-digit year and no leading zeros in any field.
+Start the sequence at `1` each UTC day and increment it for each release that day.
+For example, the first release on January 2, 2026 uses `2026.1.2-1`.
+Pushing that Git tag starts the publish workflow.
+With TLA+ tools `1.7.4`, the corresponding npm version is `1.7.4-2026.1.2.1`.
 The MCP server reports the package version in its initialize response.
 Follow the [npm release procedure](docs/npm-release.md) to approve the seven native packages, approve the main package, move the consumer dist-tags, and create the GitHub Release.
 

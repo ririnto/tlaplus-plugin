@@ -18,12 +18,22 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.matrix.outputs.value }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           package-manager-cache: false
+      - name: Check the release tag and derive the npm version
+        id: release
+        if: inputs.release_tag != ''
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |-
+          version=$(node scripts/release-version.ts "$RELEASE_TAG")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Test the release procedure without registry writes
         run: npm run check:test:release
       - id: matrix
@@ -117,10 +127,8 @@ jobs:
         if: inputs.release_tag != ''
         shell: bash
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |-
-          version=$(node scripts/release-version.ts "$RELEASE_TAG")
-          npm version "$version" --no-git-tag-version
+          RELEASE_VERSION: ${{ needs.platforms.outputs.version }}
+        run: npm version "$RELEASE_VERSION" --no-git-tag-version
       - name: Build, pack, and test native packages
         if: ${{ !matrix.alpine_container && !matrix.visual_studio }}
         env:

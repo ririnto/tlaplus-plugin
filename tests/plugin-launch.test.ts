@@ -11,14 +11,13 @@ import { readManifest, readPackageManifest } from "../scripts/manifest.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-await test("editor plugin manifests and marketplace catalogs agree on the version", async () => {
+await test("editor plugin manifests and marketplace catalogs share a valid release version", async () => {
   const { version } = await readPackageManifest(
     path.join(root, ".claude-plugin/plugin.json")
   );
-  assert.ok(
-    version.length > 0,
-    ".claude-plugin/plugin.json has an empty version"
-  );
+  await execa(process.execPath, ["scripts/release-version.ts", version], {
+    cwd: root
+  });
   await Promise.all(
     [".codex-plugin/plugin.json", ".cursor-plugin/plugin.json"].map(
       async (file) => {

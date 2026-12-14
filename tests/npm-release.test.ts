@@ -35,8 +35,8 @@ const platforms = [
   "win32-x64"
 ];
 const names = [...platforms.map((platform) => `${main}-${platform}`), main];
-const tag = "2026.12.12-1";
-const version = "1.7.4-2026.12.12.1";
+const tag = "2026.9.9-9";
+const version = "1.7.4-2026.9.9.9";
 const holding = `staged-${version}`;
 const tools = "tlaplus-1.7.4";
 const registry = "https://registry.npmjs.org";
@@ -188,7 +188,7 @@ const scenario = (template = packs) => {
 const registryState = (
   approved = names
 ): Record<string, Record<string, string>> => {
-  const older = "1.7.4-2026.12.9.9";
+  const older = "1.7.4-2026.9.9.8";
   return Object.fromEntries(
     approved.map((name) => [
       name,
@@ -228,15 +228,31 @@ await describe("release versions", { concurrency: 2 }, async () => {
         ["2026.11.27-01", ""],
         ["2026.11.27-1.2", ""],
         ["2026.11.27-0", ""],
-        ["2026.02.30-1", ""],
-        ["2026.02.29-1", ""],
-        ["2024.02.29-1", "1.7.4-2024.2.29.1\n"],
-        ["2026.11.27-1", "1.7.4-2026.11.27.1\n"],
-        ["2026.11.27-12", "1.7.4-2026.11.27.12\n"],
-        ["2026.01.02-1", "1.7.4-2026.1.2.1\n"]
+        ["2026.11.27-1-preview", ""],
+        ["2026.11.27-1+build", ""],
+        ["2026.11.27-1\n", ""],
+        ["0260.1.2-1", ""],
+        ["202.1.2-1", ""],
+        ["20261.1.2-1", ""],
+        ["2026.01.2-1", ""],
+        ["2026.12.01-1", ""],
+        ["2026.01.02-1", ""],
+        ["2026.0.1-1", ""],
+        ["2026.1.0-1", ""],
+        ["2026.13.1-1", ""],
+        ["2026.12.32-1", ""],
+        ["2026.4.31-1", ""],
+        ["2026.2.29-1", ""],
+        ["2100.2.29-1", ""],
+        ["2000.2.29-1", "1.7.4-2000.2.29.1\n"],
+        ["2024.2.29-99", "1.7.4-2024.2.29.99\n"],
+        ["2026.1.2-1", "1.7.4-2026.1.2.1\n"],
+        ["2026.1.12-12", "1.7.4-2026.1.12.12\n"],
+        ["2026.12.1-1", "1.7.4-2026.12.1.1\n"],
+        ["2026.12.31-100", "1.7.4-2026.12.31.100\n"]
       ] as const
     ).map(async ([releaseTag, npmVersion]) => {
-      await test(`validates ${releaseTag}`, async () => {
+      await test(`validates ${JSON.stringify(releaseTag)}`, async () => {
         const { stdout } = await run(
           process.execPath,
           ["scripts/release-version.ts", releaseTag],
@@ -527,26 +543,29 @@ await describe(
         ]);
       });
 
-      await test("an older approval cannot move either consumer alias", async () => {
-        const { calls, invoke, setRegistry, workspace } = scenario(staged);
-        /** @param alias Dist-tag to protect. */
-        const rejectsOlderApproval = async (alias: string) => {
-          const state = registryState();
-          state[main][alias] = "1.7.4-2026.12.12.10";
-          setRegistry(state);
-          const { stderr } = await invoke("promote", 1);
-          assert.match(stderr, /Cannot use/u);
-          assert.deepEqual(
-            JSON.parse(
-              readFileSync(path.join(workspace, "registry.json"), "utf-8")
-            ),
-            state
-          );
-        };
-        await rejectsOlderApproval("latest");
-        await rejectsOlderApproval(tools);
-        assert.deepEqual(calls("npm", "dist-tag"), []);
-      });
+      await Promise.all(
+        [
+          ["latest", "1.7.4-2026.9.9.10"],
+          [tools, "1.7.4-2026.9.10.1"],
+          ["latest", "1.7.4-2026.10.1.1"]
+        ].map(async ([alias, newer]) => {
+          await test(`an older approval cannot move ${alias} back from ${newer}`, async () => {
+            const { calls, invoke, setRegistry, workspace } = scenario(staged);
+            const state = registryState();
+            state[main][alias] = newer;
+            setRegistry(state);
+            const { stderr } = await invoke("promote", 1);
+            assert.match(stderr, /Cannot use/u);
+            assert.deepEqual(
+              JSON.parse(
+                readFileSync(path.join(workspace, "registry.json"), "utf-8")
+              ),
+              state
+            );
+            assert.deepEqual(calls("npm", "dist-tag"), []);
+          });
+        })
+      );
 
       await test("blocks another promotion or finalization during an alias write", async () => {
         const { artifacts, calls, invoke, setRegistry, workspace } =
