@@ -7,6 +7,16 @@ on:
   release:
     types:
       - published
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Already published release tag
+        type: string
+        required: true
+      run_id:
+        description: Successful original tag push run ID
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -14,7 +24,7 @@ permissions:
 jobs:
   package:
     name: Build and check release packages
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && !github.event.deleted
     uses: ./.github/workflows/package.yml
     with:
       release_tag: ${{ github.ref_name }}
@@ -42,39 +52,73 @@ jobs:
           name: npm-release
           path: packages/npm-release/manifest.json
           if-no-files-found: error
-  stage:
-    name: Submit the verified npm tarballs for approval
-    needs: preflight
+  recover:
+    name: Verify the original tag push and every artifact
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    outputs:
+      manifest: ${{ steps.verify.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - id: verify
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: bash scripts/recover-release.sh "$RELEASE_TAG" "$RUN_ID" | sed 's/^/manifest=/' >> "$GITHUB_OUTPUT"
+  publish:
+    name: Publish or promote verified npm packages
+    needs: [preflight, recover]
+    if: >-
+      !cancelled() && ((github.event_name == 'push' && needs.preflight.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && needs.recover.result == 'success'))
+    concurrency: npm-release
     permissions:
       contents: read
       id-token: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24.24.0
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
+        if: github.event_name == 'push'
         with:
           pattern: npm-package-*
           path: packages
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
+        if: github.event_name == 'push'
         with:
           name: npm-release
           path: packages/npm-release
-      - name: Stage the seven platform packages and the main package
+      - name: Publish missing packages and promote the verified release
+        if: github.event_name == 'push'
         shell: bash
-        run: bash scripts/npm-release.sh stage "$GITHUB_REF_NAME" packages
-      - name: Preserve confirmed submissions and any unconfirmed attempt
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: npm-stage
-          path: packages/npm-stage/submissions.ndjson
+        run: bash scripts/npm-release.sh publish "$GITHUB_REF_NAME" packages
+      - name: Promote only the already published release
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MANIFEST: ${{ needs.recover.outputs.manifest }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: bash scripts/npm-registry.sh promote "$RUN_ID" <<< "$MANIFEST"
 
   registry-metadata:
     name: Read the published release metadata

@@ -7,7 +7,7 @@ fail() {
 }
 
 if [ "$#" -ne 3 ]; then
-  fail "Usage: bash scripts/npm-release.sh {prepare|stage|platforms|promote|release} <git-tag> <artifact-directory>"
+  fail "Usage: bash scripts/npm-release.sh {prepare|publish|release} <git-tag> <artifact-directory>"
 fi
 
 mode=$1
@@ -22,7 +22,6 @@ main=$(jq -er .name package.json)
 stem=${main#@}
 stem=${stem/\//-}
 registry=https://registry.npmjs.org
-submissions="$root/npm-stage/submissions.ndjson"
 check_log="$root/npm-release-checks.log"
 
 add_tarball() {
@@ -68,148 +67,41 @@ if [ "$mode" = prepare ]; then
 fi
 
 expected=$(make_manifest)
-if [ "$(jq -cS . "$root/npm-release/manifest.json")" != "$(jq -cS . <<<"$expected")" ]; then
+if ! jq -es --argjson expected "$expected" '. == [$expected]' "$root/npm-release/manifest.json" >>"$check_log"; then
   fail "Release metadata does not match this checkout, tag and tarball set"
 fi
-packages=$(jq -c '.packages[]' <<<"$expected")
 
-if [ "$mode" = stage ]; then
-  if [ "${GITHUB_RUN_ATTEMPT:-1}" != 1 ]; then
-    fail "Refusing a repeated submission. Reconcile stage IDs and registry state from the original attempt."
-  fi
-  npm_version=$(npm --version)
-  node scripts/check-npm-staging.ts "$npm_version"
-  mkdir -p "$root/npm-stage"
-  (
-    set -o noclobber
-    : >"$submissions"
-  )
-  while IFS= read -r pkg; do
-    name=$(jq -r .name <<<"$pkg")
-    tarball=$(jq -r .tarball <<<"$pkg")
-    printf 'Submitting %s@%s from %s with tag %s\n' "$name" "$version" "$tarball" "$holding_tag"
-    jq -c --arg version "$version" '. + {version:$version,state:"attempting"}' <<<"$pkg" | tee -a "$submissions"
-    if output=$(npm stage publish "$root/$tarball" --access public --tag "$holding_tag" \
-      --registry "$registry" --provenance --json --fetch-retries=0); then
-      if stage_id=$(jq -er --arg version "$version" --argjson expected "$pkg" \
-        -f scripts/npm-stage-id.jq <<<"$output"); then
-        jq -c --arg version "$version" --arg stageId "$stage_id" \
-          '. + {version:$version,state:"submitted",stageId:$stageId}' <<<"$pkg" | tee -a "$submissions"
-        reason=
-      else
-        reason="npm exited successfully without a matching stage receipt"
-      fi
-    else
-      reason="npm exited $?"
-    fi
-    if [ -n "$reason" ]; then
-      jq -c --arg version "$version" --arg reason "$reason" \
-        '. + {version:$version,state:"unconfirmed",reason:$reason}' <<<"$pkg" | tee -a "$submissions"
-      printf '%s\n' "$output" >&2
-      fail "$name@$version unconfirmed ($reason). Later packages were not attempted. Reconcile with npm stage list before retrying."
-    fi
-  done <<<"$packages"
+if [ "$mode" = publish ]; then
+  bash scripts/npm-registry.sh publish "$GITHUB_RUN_ID" "$root" <<<"$expected"
   exit
 fi
-
-if ! jq -es --argjson manifest "$expected" -f scripts/npm-submissions.jq "$submissions" >>"$check_log"; then
-  fail "Expected a confirmed submission for every package in the release manifest"
-fi
-
-read_tags() {
-  npm view "$1" dist-tags --json --registry "$registry" --prefer-online
-}
-
-check_aliases() {
-  local name=$1 tags=$2 requirements=$3
-  if ! jq -e --arg version "$version" --arg toolsTag "$tools_tag" --arg requirements "$requirements" \
-    -f scripts/npm-dist-tags.jq <<<"$tags" >>"$check_log"; then
-    printf '%s\n' "$tags" >&2
-    fail "Cannot use $name@$version with these consumer tags (expected $requirements)"
-  fi
-}
-
-check_registry() {
-  local scope=$1 requirements=$2 pkg name tags integrity
-  while IFS= read -r pkg; do
-    name=$(jq -r .name <<<"$pkg")
-    if [ "$scope" = platforms ] && [ "$name" = "$main" ]; then
-      break
-    fi
-    tags=$(read_tags "$name")
-    if ! jq -e --arg tag "$holding_tag" --arg version "$version" '.[$tag] == $version' <<<"$tags" >>"$check_log"; then
-      fail "$name@$version is not visible under $holding_tag"
-    fi
-    integrity=$(npm view "$name@$version" dist.integrity --json --registry "$registry" --prefer-online)
-    if ! jq -e --argjson expected "$pkg" '. == $expected.integrity' <<<"$integrity" >>"$check_log"; then
-      fail "$name@$version does not have the release tarball integrity on npm"
-    fi
-    check_aliases "$name" "$tags" "$requirements"
-    printf 'Verified registry state for %s@%s\n' "$name" "$version"
-  done <<<"$packages"
-}
-
-if [ "$mode" = promote ] || [ "$mode" = release ]; then
-  git_common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
-  if ! (cd "$git_common_dir" && mkdir npm-release.lock); then
-    fail "Cannot acquire the npm release lock. Check for another promotion or finalization."
-  fi
-  trap '(cd "$git_common_dir" && rmdir npm-release.lock)' EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-fi
-
-case "$mode" in
-platforms)
-  check_registry platforms current
-  ;;
-promote)
-  check_registry all current
-  while IFS= read -r pkg; do
-    name=$(jq -r .name <<<"$pkg")
-    for alias in "$tools_tag" latest; do
-      tags=$(read_tags "$name")
-      check_aliases "$name" "$tags" current
-      npm dist-tag add "$name@$version" "$alias" --registry "$registry"
-    done
-  done <<<"$packages"
-  check_registry all exact
-  ;;
-release)
-  check_registry all exact
-  runtime=$(node scripts/native-runtime.ts)
-  platform=$(jq -er .platform <<<"$runtime")
-  (
-    smoke_home=$(mktemp -d)
-    trap 'rm -rf -- "$smoke_home"' EXIT
-    node_bin=$(jq -er .node <<<"$runtime")
-    env -i HOME="$smoke_home" PATH="${node_bin%/*}" \
-      "$node_bin" scripts/registry-smoke.ts "$version" "$tools_tag" "$platform" "$registry"
-  )
-  check_registry all exact
-  repo=ririnto/tlaplus-plugin
-  ref="refs/tags/$git_tag"
-  remote_refs=$(git ls-remote --exit-code "https://github.com/$repo.git" "$ref" "$ref^{}")
-  remote_commit=
-  while read -r oid name; do
-    case "$name" in
-    "$ref") remote_commit=$oid ;;
-    "$ref^{}")
-      remote_commit=$oid
-      break
-      ;;
-    esac
-  done <<<"$remote_refs"
-  if [ "$remote_commit" != "$commit" ]; then
-    fail "Remote tag $git_tag does not resolve to $commit"
-  fi
-  tarballs=()
-  while IFS= read -r pkg; do
-    tarballs+=("$root/$(jq -r .tarball <<<"$pkg")")
-  done <<<"$packages"
-  gh release create "$git_tag" --repo "$repo" --verify-tag --generate-notes "${tarballs[@]}"
-  ;;
-*)
+if [ "$mode" != release ]; then
   fail "Unknown release operation: $mode"
-  ;;
-esac
+fi
+
+git_common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
+if ! (cd "$git_common_dir" && mkdir npm-release.lock); then
+  fail "Cannot acquire the npm release lock. Check for another promotion or finalization."
+fi
+trap '(cd "$git_common_dir" && rmdir npm-release.lock)' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+bash scripts/npm-registry.sh check <<<"$expected"
+runtime=$(node scripts/native-runtime.ts)
+platform=$(jq -er .platform <<<"$runtime")
+(
+  smoke_home=$(mktemp -d)
+  trap 'rm -rf -- "$smoke_home"' EXIT
+  node_bin=$(jq -er .node <<<"$runtime")
+  env -i HOME="$smoke_home" PATH="${node_bin%/*}" \
+    "$node_bin" scripts/registry-smoke.ts "$version" "$tools_tag" "$platform" "$registry"
+)
+bash scripts/npm-registry.sh check <<<"$expected"
+bash scripts/check-release-tag.sh <<<"$expected"
+packages=$(jq -ec '.packages[]' <<<"$expected")
+tarballs=()
+while IFS= read -r pkg; do
+  tarballs+=("$root/$(jq -r .tarball <<<"$pkg")")
+done <<<"$packages"
+gh release create "$git_tag" --repo ririnto/tlaplus-plugin --verify-tag --generate-notes "${tarballs[@]}"
