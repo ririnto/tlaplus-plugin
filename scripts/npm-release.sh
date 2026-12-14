@@ -16,12 +16,10 @@ root=$(cd "$3" && pwd -P)
 release=$(node scripts/release-version.ts "$git_tag" --json)
 version=$(jq -er .version <<<"$release")
 tools_tag=$(jq -er .toolsTag <<<"$release")
-holding_tag="staged-$version"
 commit=$(git rev-parse HEAD)
 main=$(jq -er .name package.json)
 stem=${main#@}
 stem=${stem/\//-}
-registry=https://registry.npmjs.org
 check_log="$root/npm-release-checks.log"
 
 add_tarball() {
@@ -57,8 +55,8 @@ make_manifest() {
   add_tarball "$main" "npm-package-linux-x64-gnu/$stem-"
   printf '%s\n' "${entries[@]}" |
     jq -cs --arg gitTag "$git_tag" --arg version "$version" --arg commit "$commit" \
-      --arg holdingTag "$holding_tag" --arg toolsTag "$tools_tag" \
-      '{gitTag:$gitTag, version:$version, commit:$commit, holdingTag:$holdingTag, toolsTag:$toolsTag, packages:.}'
+      --arg toolsTag "$tools_tag" \
+      '{gitTag:$gitTag, version:$version, commit:$commit, holdingTag:("staged-" + $version), toolsTag:$toolsTag, packages:.}'
 }
 
 if [ "$mode" = prepare ]; then
@@ -95,7 +93,7 @@ platform=$(jq -er .platform <<<"$runtime")
   trap 'rm -rf -- "$smoke_home"' EXIT
   node_bin=$(jq -er .node <<<"$runtime")
   env -i HOME="$smoke_home" PATH="${node_bin%/*}" \
-    "$node_bin" scripts/registry-smoke.ts "$version" "$tools_tag" "$platform" "$registry"
+    "$node_bin" scripts/registry-smoke.ts "$version" "$tools_tag" "$platform" https://registry.npmjs.org
 )
 bash scripts/npm-registry.sh check <<<"$expected"
 bash scripts/check-release-tag.sh <<<"$expected"
