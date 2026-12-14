@@ -93,8 +93,9 @@ jobs:
         shell: bash
         run: |-
           matrix=$(jq -ce . .github/package-matrix.json)
-          version=$(node scripts/release-version.ts "$GITHUB_REF_NAME")
-          dist_tag=$(node --input-type=module -e 'import { tlaDistTag } from "./scripts/tla-version.ts"; console.log(tlaDistTag)')
+          release=$(node scripts/release-version.ts "$GITHUB_REF_NAME" --json)
+          version=$(jq -er .version <<< "$release")
+          dist_tag=$(jq -er .toolsTag <<< "$release")
           commit=$(git rev-parse HEAD)
           {
             echo "matrix=$matrix"

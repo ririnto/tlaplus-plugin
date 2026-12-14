@@ -1,4 +1,4 @@
-import { tlaVersion } from "./tla-version.ts";
+import { tlaDistTag, tlaVersion } from "./tla-version.ts";
 
 const tag = process.argv[2] ?? "";
 const { date, sequence } =
@@ -13,6 +13,9 @@ if (
 ) {
   throw new Error("Expected a real UTC calendar date in the release tag");
 }
+const version = `${tlaVersion}-${date.split(".").map(Number).join(".")}.${sequence}`;
 console.log(
-  `${tlaVersion}-${date.split(".").map(Number).join(".")}.${sequence}`
+  process.argv[3] === "--json"
+    ? JSON.stringify({ version, toolsTag: tlaDistTag })
+    : version
 );

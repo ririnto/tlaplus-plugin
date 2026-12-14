@@ -96,9 +96,9 @@ jobs:
         if: ${{ !matrix.alpine_container }}
         shell: pwsh
         run: |-
-          $platform = node --input-type=module -e 'import { nativePlatform } from "./src/native-platform.ts"; console.log(nativePlatform())'
-          if ($LASTEXITCODE -ne 0 -or $platform -ne $env:EXPECTED_PLATFORM) {
-            throw "Runner platform does not match $env:EXPECTED_PLATFORM"
+          node scripts/native-runtime.ts "$env:EXPECTED_PLATFORM"
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
           }
           & (Join-Path $env:JAVA_HOME $env:NATIVE_IMAGE) --version
           if ($LASTEXITCODE -ne 0) {
@@ -118,7 +118,9 @@ jobs:
         shell: bash
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
-        run: npm version "$(node scripts/release-version.ts "$RELEASE_TAG")" --no-git-tag-version
+        run: |-
+          version=$(node scripts/release-version.ts "$RELEASE_TAG")
+          npm version "$version" --no-git-tag-version
       - name: Build, pack, and test native packages
         if: ${{ !matrix.alpine_container && !matrix.visual_studio }}
         env:
@@ -135,18 +137,12 @@ jobs:
           if (-not $install) {
             throw 'Visual Studio x64 Build Tools 17.13.2 or later are required'
           }
-          $script = Join-Path $env:RUNNER_TEMP 'pack-tlaplus.cmd'
-          @"
-          @echo off
-          call "$install\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
-          if errorlevel 1 exit /b 1
-          if not defined WindowsSdkDir exit /b 1
-          where cl.exe
-          if errorlevel 1 exit /b 1
-          call npm.cmd test
-          exit /b %errorlevel%
-          "@ | Set-Content $script -Encoding ascii
-          & $env:ComSpec /d /c $script
+          & (Join-Path $install 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          if (-not $env:WindowsSdkDir) {
+            throw 'The Windows SDK is required'
+          }
+          Get-Command cl.exe -CommandType Application
+          npm.cmd test
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
@@ -192,50 +188,17 @@ jobs:
           git ls-files -z | tar -cf "$stage/source.tar" --null -T -
 
           release_asset=$(gh api 'repos/bell-sw/LibericaNIK/releases?per_page=30' |
-            jq -cer --arg suffix "-linux-$JDK_ARCH-musl.tar.gz" '
-              first(.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith("25.")))
-                | .assets[]
-                | select((.name | startswith("bellsoft-liberica-vm-openjdk25")) and (.name | endswith($suffix)))
-                | select(.digest | test("^sha256:[a-f0-9]{64}$"))
-                | {url: .browser_download_url, checksum: (.digest | sub("^sha256:"; ""))})')
+            jq -ce --arg suffix "-linux-$JDK_ARCH-musl.tar.gz" -f scripts/liberica-musl.jq)
           curl --fail --silent --show-error --location --output "$stage/nik.tar.gz" \
             "$(jq -r '.url' <<< "$release_asset")"
           echo "$(jq -r '.checksum' <<< "$release_asset")  $stage/nik.tar.gz" | sha256sum --check
 
+          cp scripts/package-alpine.sh "$stage/"
           docker run --rm --platform "linux/$CONTAINER_ARCH" \
             --mount "type=bind,source=$stage,target=/inputs,readonly" \
             --mount "type=bind,source=$stage/output,target=/packages" \
-            --env EXPECTED_PLATFORM --env TLAPLUS_PACKAGE_OUTPUT=/packages "$ALPINE_CONTAINER" sh -ec '
-              apk add --no-cache binutils build-base ca-certificates git linux-headers maven zlib-dev
-              mkdir /build /opt/liberica
-              tar -xf /inputs/source.tar -C /build
-              tar -xf /inputs/nik.tar.gz -C /opt/liberica --strip-components=1
-              cd /build
-              git init --quiet
-              export JAVA_HOME=/opt/liberica GRAALVM_HOME=/opt/liberica
-              export PATH="/opt/liberica/bin:$PATH"
-              test "$(node --input-type=module -e "import {nativePlatform} from \"./src/native-platform.ts\"; console.log(nativePlatform())")" = "$EXPECTED_PLATFORM"
-              echo "Alpine $(cat /etc/alpine-release)"
-              native-image --version
-              mvn --version
-              run_pnpm() {
-                if [ -n "$(command -v pnpm)" ]; then
-                  pnpm "$@"
-                else
-                  npx --yes "$manager" "$@"
-                fi
-              }
-              manager=$(node -p "require(\"./package.json\").packageManager")
-              run_pnpm install --frozen-lockfile
-              npm test
-              run_pnpm check:ultracite
-              readelf -lW npm/platform/tlaplus-server | grep -F "Requesting program interpreter: /lib/ld-musl-"
-              readelf -dW npm/platform/tlaplus-server
-              if readelf --version-info -W npm/platform/tlaplus-server | grep -Fq "GLIBC_"; then
-                echo "The musl executable unexpectedly requires glibc symbols" >&2
-                exit 1
-              fi
-            '
+            --env EXPECTED_PLATFORM --env TLAPLUS_PACKAGE_OUTPUT=/packages \
+            "$ALPINE_CONTAINER" sh /inputs/package-alpine.sh
           cp "$stage"/output/*.tgz .
       - uses: actions/upload-artifact@v7
         with:
