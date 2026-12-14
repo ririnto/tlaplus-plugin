@@ -31,16 +31,12 @@ jobs:
         shell: bash
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |-
-          version=$(node scripts/release-version.ts "$RELEASE_TAG")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+        run: node scripts/release-version.ts "$RELEASE_TAG" | sed 's/^/version=/' >> "$GITHUB_OUTPUT"
       - name: Test the release procedure without registry writes
         run: npm run check:test:release
       - id: matrix
         shell: bash
-        run: |-
-          matrix=$(jq -ce . .github/package-matrix.json)
-          echo "value=$matrix" >> "$GITHUB_OUTPUT"
+        run: jq -ers 'select(length == 1 and .[0]) | "value=\(.[0] | tojson)"' .github/package-matrix.json >> "$GITHUB_OUTPUT"
   behavior-viewer:
     name: TLC Behavior Viewer
     if: github.event_name == 'pull_request'
@@ -126,9 +122,7 @@ jobs:
       - name: Stamp the release version
         if: inputs.release_tag != ''
         shell: bash
-        env:
-          RELEASE_VERSION: ${{ needs.platforms.outputs.version }}
-        run: npm version "$RELEASE_VERSION" --no-git-tag-version
+        run: npm version "${{ needs.platforms.outputs.version }}" --no-git-tag-version
       - name: Build, pack, and test native packages
         if: ${{ !matrix.alpine_container && !matrix.visual_studio }}
         env:
@@ -140,8 +134,7 @@ jobs:
         env:
           TLAPLUS_PACKAGE_OUTPUT: .
         run: |-
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $install = & $vswhere -latest -version '[17.13.2,)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $install = & (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe') -latest -version '[17.13.2,)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $install) {
             throw 'Visual Studio x64 Build Tools 17.13.2 or later are required'
           }
@@ -166,17 +159,16 @@ jobs:
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |-
-          platform=$(find . -maxdepth 1 -name "tlaplus-mcp-tlaplus-mcp-$PLATFORM-[0-9]*.tgz" -print -quit)
           elf=$(mktemp)
           trap 'rm -f "$elf"' EXIT
-          tar -xOf "$platform" package/tlaplus-server > "$elf"
-          echo "Runner libc: $(getconf GNU_LIBC_VERSION)"
+          tar -xOf "tlaplus-mcp-tlaplus-mcp-$PLATFORM-"[0-9]*.tgz package/tlaplus-server > "$elf"
+          getconf GNU_LIBC_VERSION | sed 's/^/Runner libc: /'
           readelf -lW "$elf"
           readelf -dW "$elf"
           version_needs=$(LC_ALL=C readelf --version-info -W "$elf" | sed -n '/^Version needs section/,$p')
           printf '%s\n' "$version_needs"
-          required_glibc=$(printf '%s\n' "$version_needs" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -Vu | tail -n 1)
-          echo "Highest required glibc version: $required_glibc"
+          printf '%s\n' "$version_needs" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -Vu | tail -n 1 |
+            sed 's/^/Highest required glibc version: /'
       - name: Build, pack, and test in Alpine
         if: matrix.alpine_container
         shell: bash
