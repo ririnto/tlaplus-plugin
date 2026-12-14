@@ -146,8 +146,10 @@ The package works offline after installation.
 
 ## Build a release
 
-To save the main tarball, run `npm pack` from the checkout root.
-Then run `npm pack ./npm` to save the platform tarball from the `npm/` directory that the build creates.
+Run `npm run pack` from the checkout root to build and save both tarballs.
+The build writes the main package to `npm/main/` and the current platform package to `npm/platform/`.
+The main package pins all seven native packages to its own version.
+The private workspace keeps the development catalog out of both tarballs.
 
 Use `yyyy.MM.dd-seq` for the plugin version, for example `2026.11.28-1`.
 Pad the UTC date fields and start each day's sequence at `1` without leading zeroes.

@@ -128,7 +128,7 @@ jobs:
           distribution: ""
           version: ""
           components:
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           dest: ~/setup-pnpm
       - uses: actions/checkout@v7
@@ -156,7 +156,7 @@ jobs:
       [49, 11, "graalvm/setup-graalvm@v1", "distribution", "omit"],
       [50, 11, "graalvm/setup-graalvm@v1", "version", "omit"],
       [51, 11, "graalvm/setup-graalvm@v1", "components", "omit"],
-      [54, 11, "pnpm/action-setup@v4", "dest", "omit"],
+      [54, 11, "pnpm/action-setup@v6", "dest", "omit"],
       [57, 11, "actions/checkout@v7", "clean", "omit"],
       [58, 11, "actions/checkout@v7", "sparse-checkout", "omit"],
       [59, 11, "actions/checkout@v7", "fetch-depth", "omit"]

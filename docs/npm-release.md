@@ -1,7 +1,8 @@
 # Finish a staged npm release
 
 Run the release from a checkout at the release tag.
-Use Bash, jq, OpenSSL, GitHub CLI, and Node.js 24.22.3 with npm 11.19.1, the toolchain pinned in the staging job.
+Use Bash, jq, OpenSSL, and GitHub CLI.
+Use the Node.js version pinned in the [staging job](../.github/workflows/publish.yaml) and its bundled npm.
 
 > [!IMPORTANT]
 >

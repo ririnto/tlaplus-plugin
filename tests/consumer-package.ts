@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import matrix from "../.github/package-matrix.json" with { type: "json" };
 import { prepareTlaLibrary, root, runMaven } from "../scripts/jvm.ts";
 import { readPackageManifest } from "../scripts/manifest.ts";
 import { linuxLibc, nativePlatform } from "../src/native-platform.ts";
@@ -43,15 +44,7 @@ try {
   ) {
     execFileSync(
       process.execPath,
-      [npm, "pack", "--pack-destination", directory],
-      {
-        cwd: root,
-        stdio: "inherit"
-      }
-    );
-    execFileSync(
-      process.execPath,
-      [npm, "pack", "./npm", "--pack-destination", directory],
+      [npm, "run", "pack", "--", "--pack-destination", directory],
       {
         cwd: root,
         stdio: "inherit"
@@ -145,19 +138,28 @@ try {
     `node_modules/${packageName}-${platform}`
   );
   await access(path.join(nativePackage, "TLA-LICENSE"));
+  const main = await readPackageManifest(path.join(installed, "package.json"));
+  const binary = await readPackageManifest(
+    path.join(nativePackage, "package.json")
+  );
+  assert.doesNotMatch(JSON.stringify([main, binary]), /"catalog:/u);
+  assert.equal(binary.version, main.version);
+  assert.deepEqual(
+    main.optionalDependencies,
+    Object.fromEntries(
+      matrix.include.map((target) => [
+        `${packageName}-${target.platform}`,
+        main.version
+      ])
+    )
+  );
   const libc = linuxLibc();
   if (libc !== null) {
-    const manifest = await readPackageManifest(
-      path.join(nativePackage, "package.json")
-    );
-    assert.deepEqual(manifest.libc, [libc]);
+    assert.deepEqual(binary.libc, [libc]);
   }
   console.log("Main knowledgebase entries:", knowledgeFiles.join(", "));
   console.log(
     `npm selected ${packageName}-${platform} as an optional dependency`
-  );
-  const { version } = await readPackageManifest(
-    path.join(installed, "package.json")
   );
   await prepareTlaLibrary();
   runMaven([
@@ -166,7 +168,7 @@ try {
     `-Dconsumer.node=${node}`,
     `-Dconsumer.npm=${npm}`,
     `-Dconsumer.directory=${consumer}`,
-    `-Dconsumer.version=${version}`,
+    `-Dconsumer.version=${main.version}`,
     `-Dconsumer.platform=${platform}`
   ]);
   const output = process.env.TLAPLUS_PACKAGE_OUTPUT;

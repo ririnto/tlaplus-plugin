@@ -15,11 +15,11 @@ import path from "node:path";
 
 import { build } from "esbuild";
 
+import manifest from "../package.json" with { type: "json" };
 import { nativePlatform } from "../src/native-platform.ts";
 import { prepareTlaLibrary, root, runMaven } from "./jvm.ts";
-import { readPackageManifest } from "./manifest.ts";
+import { tlaVersion } from "./tla-version.ts";
 
-const manifest = await readPackageManifest(path.join(root, "package.json"));
 const localGitVariables = new Set(
   execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf-8" })
     .trim()
@@ -112,7 +112,10 @@ try {
   );
   runMaven(["-Pnative", "package", "native:compile-no-fork"]);
   const platform = nativePlatform();
-  const platformSpec = {
+  const platforms: Record<
+    string,
+    { os: string[]; cpu: string[]; libc?: string[] } | undefined
+  > = {
     "darwin-arm64": { os: ["darwin"], cpu: ["arm64"] },
     "darwin-x64": { os: ["darwin"], cpu: ["x64"] },
     "linux-arm64-gnu": { os: ["linux"], cpu: ["arm64"], libc: ["glibc"] },
@@ -120,16 +123,18 @@ try {
     "linux-x64-gnu": { os: ["linux"], cpu: ["x64"], libc: ["glibc"] },
     "linux-x64-musl": { os: ["linux"], cpu: ["x64"], libc: ["musl"] },
     "win32-x64": { os: ["win32"], cpu: ["x64"] }
-  }[platform];
+  };
+  const platformSpec = platforms[platform];
   if (!platformSpec) {
     throw new Error(`Unsupported platform ${platform}`);
   }
   const executable =
     process.platform === "win32" ? "tlaplus-server.exe" : "tlaplus-server";
   const native = path.join(stage, "native");
-  const platformPackage = path.join(stage, "npm");
+  const mainPackage = path.join(stage, "npm/main");
+  const platformPackage = path.join(stage, "npm/platform");
   await mkdir(native);
-  await mkdir(platformPackage);
+  await mkdir(platformPackage, { recursive: true });
   await cp(
     path.join(root, "target", executable),
     path.join(native, executable)
@@ -141,7 +146,7 @@ try {
   );
   await chmod(path.join(platformPackage, executable), 0o755);
   const tlaLicense = await fetch(
-    "https://raw.githubusercontent.com/tlaplus/tlaplus/v1.7.4/LICENSE",
+    `https://raw.githubusercontent.com/tlaplus/tlaplus/v${tlaVersion}/LICENSE`,
     {
       signal: AbortSignal.timeout(30_000)
     }
@@ -154,17 +159,20 @@ try {
   const licenseText = await tlaLicense.text();
   await writeFile(path.join(dist, "TLA-LICENSE"), licenseText);
   await writeFile(path.join(platformPackage, "TLA-LICENSE"), licenseText);
+  const metadata = {
+    version: manifest.version,
+    license: manifest.license,
+    author: manifest.author,
+    repository: manifest.repository,
+    engines: manifest.engines
+  };
   await writeFile(
     path.join(platformPackage, "package.json"),
     `${JSON.stringify(
       {
-        name: `@tlaplus-mcp/tlaplus-mcp-${platform}`,
-        version: manifest.version,
+        name: `${manifest.name}-${platform}`,
+        ...metadata,
         description: `Native TLA+ server binary for ${platform}.`,
-        license: manifest.license,
-        author: manifest.author,
-        repository: manifest.repository,
-        engines: manifest.engines,
         files: [executable, "TLA-LICENSE"],
         ...platformSpec
       },
@@ -183,6 +191,31 @@ try {
     format: "esm"
   });
   await chmod(path.join(dist, "server.mjs"), 0o755);
+  await cp(dist, path.join(mainPackage, "dist"), { recursive: true });
+  await cp(path.join(root, "README.md"), path.join(mainPackage, "README.md"));
+  await cp(path.join(root, "LICENSE"), path.join(mainPackage, "LICENSE"));
+  await writeFile(
+    path.join(mainPackage, "package.json"),
+    `${JSON.stringify(
+      {
+        name: manifest.name,
+        ...metadata,
+        description: manifest.description,
+        bin: manifest.bin,
+        files: manifest.files,
+        type: manifest.type,
+        publishConfig: { access: "public" },
+        optionalDependencies: Object.fromEntries(
+          Object.keys(platforms).map((target) => [
+            `${manifest.name}-${target}`,
+            manifest.version
+          ])
+        )
+      },
+      null,
+      2
+    )}\n`
+  );
   await Array.fromAsync(["dist", "skills", "native", "npm"], async (name) => {
     await rm(path.join(root, name), { recursive: true, force: true });
     await rename(path.join(stage, name), path.join(root, name));

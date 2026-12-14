@@ -1,6 +1,7 @@
 {
   "name": "@tlaplus-mcp/tlaplus-mcp",
   "version": "1.7.4-2026.11.19.1",
+  "private": true,
   "description": "Parse TLA+ specifications, check models with TLC, and read TLA+ modeling guidance.",
   "license": "MIT",
   "author": "ririnto",
@@ -15,9 +16,6 @@
     "dist/"
   ],
   "type": "module",
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
     "build": "node scripts/build.ts",
     "check": "run-p check:*",
@@ -34,7 +32,7 @@
     "fix:ultracite": "ultracite fix",
     "lint:ultracite": "ultracite check",
     "lint:workflows": "node scripts/check-workflow-inputs.ts",
-    "prepack": "npm run build",
+    "pack": "npm run build && npm pack ./npm/main ./npm/platform",
     "prepare": "husky",
     "test:viewer": "playwright test --workers=2 --fully-parallel --output=target/behavior-viewer tests/behavior-viewer.test.ts",
     "test": "npm run check:typescript && npm run test:consumer --",
@@ -59,17 +57,8 @@
     "ultracite": "catalog:",
     "yaml": "catalog:"
   },
-  "optionalDependencies": {
-    "@tlaplus-mcp/tlaplus-mcp-darwin-arm64": "1.7.4-2026.11.19.1",
-    "@tlaplus-mcp/tlaplus-mcp-darwin-x64": "1.7.4-2026.11.19.1",
-    "@tlaplus-mcp/tlaplus-mcp-linux-arm64-gnu": "1.7.4-2026.11.19.1",
-    "@tlaplus-mcp/tlaplus-mcp-linux-arm64-musl": "1.7.4-2026.11.19.1",
-    "@tlaplus-mcp/tlaplus-mcp-linux-x64-gnu": "1.7.4-2026.11.19.1",
-    "@tlaplus-mcp/tlaplus-mcp-linux-x64-musl": "1.7.4-2026.11.19.1",
-    "@tlaplus-mcp/tlaplus-mcp-win32-x64": "1.7.4-2026.11.19.1"
-  },
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@12.21.0"
+  "packageManager": "pnpm@12.29.0"
 }

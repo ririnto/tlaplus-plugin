@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { sync } from "cross-spawn";
+import { spawnSync } from "cross-spawn";
 
 import { readPackageManifest } from "./manifest.ts";
 import { tlaVersion } from "./tla-version.ts";
@@ -19,7 +19,7 @@ const tlaRelease = `https://github.com/tlaplus/tlaplus/releases/download/v${tlaV
  * @param args Maven goals and additional command-line options.
  */
 export const runMaven = (args: readonly string[]) => {
-  const { error, status, signal } = sync(
+  const { error, status, signal } = spawnSync(
     "mvn",
     ["-B", "-ntp", `-Drevision=${version}`, ...args],
     {
@@ -27,7 +27,7 @@ export const runMaven = (args: readonly string[]) => {
       stdio: "inherit"
     }
   );
-  if (error !== null) {
+  if (error !== undefined) {
     throw error;
   }
   if (status !== 0) {
@@ -45,9 +45,11 @@ export const prepareTlaLibrary = async () => {
   try {
     bytes = await readFile(jar);
   } catch (error) {
-    if (
-      !(error instanceof Error && "code" in error && error.code === "ENOENT")
-    ) {
+    if (!(
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ENOENT"
+    )) {
       throw error;
     }
     const response = await fetch(tlaRelease, {
@@ -63,7 +65,7 @@ export const prepareTlaLibrary = async () => {
   await mkdir(target, { recursive: true });
   await writeFile(jar, bytes);
   runMaven([
-    "org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file",
+    "install:install-file",
     `-Dfile=${jar}`,
     "-DgroupId=org.lamport",
     "-DartifactId=tla2tools",
