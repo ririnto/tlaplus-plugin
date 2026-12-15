@@ -191,12 +191,12 @@ jobs:
           git ls-files -z | tar -cf "$stage/source.tar" --null -T -
 
           release_asset=$(gh api 'repos/bell-sw/LibericaNIK/releases?per_page=30' |
-            jq -ce --arg suffix "-linux-$JDK_ARCH-musl.tar.gz" -f scripts/liberica-musl.jq)
+            jq -ce --arg suffix "-linux-$JDK_ARCH-musl.tar.gz" -f .github/scripts/liberica-musl.jq)
           curl --fail --silent --show-error --location --output "$stage/nik.tar.gz" \
             "$(jq -r '.url' <<< "$release_asset")"
           echo "$(jq -r '.checksum' <<< "$release_asset")  $stage/nik.tar.gz" | sha256sum --check
 
-          cp scripts/package-alpine.sh "$stage/"
+          cp .github/scripts/package-alpine.sh "$stage/"
           docker run --rm --platform "linux/$CONTAINER_ARCH" \
             --mount "type=bind,source=$stage,target=/inputs,readonly" \
             --mount "type=bind,source=$stage/output,target=/packages" \

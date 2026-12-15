@@ -1,4 +1,5 @@
 catalog:
+  "@tsconfig/node-lts": ^24.0.1
   "@types/node": ^24.19.5
   cross-spawn: ^8.0.0
   esbuild: ^0.28.2

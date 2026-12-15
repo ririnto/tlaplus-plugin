@@ -76,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           RUN_ID: ${{ inputs.run_id }}
-        run: bash scripts/recover-release.sh "$RELEASE_TAG" "$RUN_ID" | sed 's/^/manifest=/' >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/recover-release.sh "$RELEASE_TAG" "$RUN_ID" | sed 's/^/manifest=/' >> "$GITHUB_OUTPUT"
   publish:
     name: Publish or promote verified npm packages
     needs: [preflight, recover]
