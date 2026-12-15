@@ -34,7 +34,6 @@ export const releaseManifest = (text: string) => {
   return {
     commit: string(data.commit),
     gitTag: string(data.gitTag),
-    holdingTag: string(data.holdingTag),
     toolsTag: string(data.toolsTag),
     version: string(data.version),
     packages: array(data.packages).map((value) => {
