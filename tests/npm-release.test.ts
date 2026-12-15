@@ -360,7 +360,7 @@ await describe(
         ))
       );
       mkdirSync(bin);
-      for (const command of ["npm", "git", "gh", "env", "curl"]) {
+      for (const command of ["npm", "git", "gh", "env", "curl", "sleep"]) {
         symlinkSync(shim, path.join(bin, command));
       }
       mkdirSync(path.join(packs, "npm-release"));
@@ -469,6 +469,69 @@ await describe(
       await invoke("promote");
       assert.deepEqual(calls("npm", "dist-tag"), completed);
     });
+
+    await Promise.all(
+      [
+        ["latest", "metadata"],
+        [tools, "tags"],
+        [holding, "metadata"]
+      ].map(async ([alias, api]) => {
+        await test(`rechecks stale ${api} after writing ${alias} without repeating a write`, async () => {
+          const { calls, invoke, setRegistry } = scenario();
+          const publish = alias === holding;
+          const state = registryState(publish ? names.slice(1) : names);
+          for (const name of names.slice(1)) {
+            state[name][tools] = version;
+            state[name].latest = version;
+          }
+          setRegistry(state);
+          await invoke(publish ? "publish" : "promote", 0, {
+            READBACK_TAG: alias,
+            READBACK_API: api,
+            READBACK: "stale"
+          });
+          assert.ok(calls("sleep").length > 0);
+          assert.equal(calls("npm", "publish").length, publish ? 1 : 0);
+          assert.deepEqual(
+            calls("npm", "dist-tag", "add").map((call) => call.slice(3, 5)),
+            [
+              [`${names[0]}@${version}`, tools],
+              [`${names[0]}@${version}`, "latest"]
+            ]
+          );
+        });
+      })
+    );
+    await Promise.all(
+      (
+        [
+          ["timeout", "metadata", tools],
+          ["timeout", "tags", holding],
+          ["drift", "tags", tools],
+          ["holding", "metadata", tools],
+          ["integrity", "metadata", tools]
+        ] as const
+      ).map(async ([problem, api, alias]) => {
+        await test(`stops on ${api} ${problem} after writing ${alias}`, async () => {
+          const { calls, invoke, setRegistry } = scenario();
+          const publish = alias === holding;
+          setRegistry(registryState(publish ? names.slice(1) : names));
+          const { stderr } = await invoke(
+            publish ? "publish" : "promote",
+            problem === "timeout" ? 1 : 5,
+            { READBACK_TAG: alias, READBACK_API: api, READBACK: problem }
+          );
+          if (problem === "timeout") {
+            assert.match(stderr, /timed out/iu);
+            assert.ok(calls("sleep").length > 1);
+          } else {
+            assert.deepEqual(calls("sleep"), []);
+          }
+          assert.equal(calls("npm", "publish").length, publish ? 1 : 0);
+          assert.equal(calls("npm", "dist-tag").length, publish ? 0 : 1);
+        });
+      })
+    );
 
     await test("refuses unsupported npm, missing identity or a dispatch on a different branch", async () => {
       const { calls, invoke, setRegistry } = scenario();

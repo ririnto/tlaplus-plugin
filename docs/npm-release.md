@@ -24,7 +24,10 @@ Once all eight holding tags resolve, the workflow downloads every registry tarba
 It runs `npm audit signatures` against the extracted package manifests without installing or running platform code.
 It checks the signed provenance against the package, digest, repository, tag, commit, workflow and original run.
 Only after all eight pass does it move the TLA+ tools dist-tag and `latest` for each platform and finally for the main package.
-The workflow reads both tags back on all eight packages.
+After every write, the workflow checks both the npm dist-tags endpoint and the package metadata.
+It retries only reads when a response still shows the exact previous tags or a new publication is still appearing.
+It waits up to five minutes in total between reads, in addition to request time.
+An unexpected change or timeout stops the run before the next write.
 
 ## Resume safely
 

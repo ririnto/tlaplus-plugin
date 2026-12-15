@@ -55,20 +55,33 @@ fi
 
 read_registry() {
   set -e
-  local url state
-  url=$(jq -er --arg registry "$registry" '$registry + "/" + (.name | sub("/"; "%2f"))' <<<"$1")
-  state=$(curl --fail --silent --show-error --retry 2 --max-time 30 -H 'Cache-Control: no-cache' "$url" |
-    jq -ersc --argjson manifest "$manifest" --argjson pkg "$1" --arg requirements "$2" -f scripts/npm-dist-tags.jq)
-  if [ "$state" = missing ]; then
+  local name delay canonical state
+  local get=(curl --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' --write-out '\n%{http_code}')
+  name=$(jq -er '.name | sub("/"; "%2f")' <<<"$1")
+  for delay in 0 1 2 4 8 15 30 60 60 60 60; do
+    if ((delay)); then
+      echo "Waiting ${delay}s for $name $4 on npm" >&2
+      sleep "$delay"
+    fi
+    canonical=$("${get[@]}" "$registry/-/package/$name/dist-tags" |
+      jq -ecs 'select(length == 2 and .[1] == 200 and (.[0] | type) == "object") | .[0] | del(._etag)')
+    state=$("${get[@]}" "$registry/$name" |
+      jq -ersc --argjson manifest "$manifest" --argjson pkg "$1" --arg requirements "$2" \
+        --argjson canonical "$canonical" --argjson before "${3:-null}" --arg changed "${4:-}" -f scripts/npm-dist-tags.jq)
+    if [ "$state" = pending ]; then
+      continue
+    fi
     # A stale package listing alone cannot authorize a publish.
-    if ! curl --silent --show-error --retry 2 --max-time 30 -H 'Cache-Control: no-cache' \
-      --write-out '\n%{http_code}' "$url/$version" |
+    if [ "$state" = missing ] && ! "${get[@]}" "$registry/$name/$version" |
       jq -es --arg version "$version" '. == ["version not found: \($version)", 404]' > /dev/null; then
-      echo "Cannot confirm that $url/$version is unpublished" >&2
+      echo "Cannot confirm that $name@$version is unpublished" >&2
       exit 1
     fi
-  fi
-  printf '%s\n' "$state"
+    printf '%s\n' "$canonical"
+    return
+  done
+  echo "Timed out confirming $name@$version under $4. Reconcile npm before retrying." >&2
+  exit 1
 }
 
 verify_packages() (
@@ -77,7 +90,7 @@ verify_packages() (
   trap 'rm -rf -- "$audit"' EXIT
   while IFS= read -r pkg; do
     state=$(read_registry "$pkg" "$1")
-    if [ "$state" = missing ]; then
+    if [ "$1" = publish ] && jq -e --arg tag "$holding" 'has($tag) | not' <<<"$state" > /dev/null; then
       continue
     fi
     name=$(jq -er .name <<<"$pkg")
@@ -120,14 +133,14 @@ if [ "$mode" = publish ]; then
   bash scripts/check-release-tag.sh <<<"$manifest"
   while IFS= read -r pkg; do
     state=$(read_registry "$pkg" publish)
-    if [ "$state" = missing ]; then
+    if jq -e --arg tag "$holding" 'has($tag) | not' <<<"$state" > /dev/null; then
       tarball=$(jq -er .tarball <<<"$pkg")
       (
         cd "$3"
         npm publish "./$tarball" --access public --tag "$holding" --registry "$registry" \
           --provenance --ignore-scripts --fetch-retries=0
       )
-      read_registry "$pkg" current
+      read_registry "$pkg" current "$state" "$holding"
     fi
   done <<<"$packages"
 fi
@@ -139,12 +152,12 @@ fi
 bash scripts/check-release-tag.sh <<<"$manifest"
 while IFS= read -r pkg; do
   name=$(jq -er .name <<<"$pkg")
+  tags=$(read_registry "$pkg" current)
   for tag in "$tools_tag" latest; do
-    tags=$(read_registry "$pkg" current)
     current=$(jq -r --arg tag "$tag" '.[$tag] // ""' <<<"$tags")
     if [ "$current" != "$version" ]; then
       npm dist-tag add "$name@$version" "$tag" --registry "$registry" --fetch-retries=0
+      tags=$(read_registry "$pkg" current "$tags" "$tag")
     fi
   done
-  read_registry "$pkg" exact
 done <<<"$packages"
