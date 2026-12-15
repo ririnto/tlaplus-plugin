@@ -168,7 +168,7 @@ internal class TlaRunner {
         if (tool == Tool.SANY) {
             add(input.file.toString())
         } else {
-            addAll(listOf("-metadir", directory.toString(), "-workers", "1"))
+            addAll(listOf("-metadir", directory.toString(), "-workers", "1", "-noGenerateSpecTE"))
             input.config?.let { config -> addAll(listOf("-config", config.toString())) }
             if (tool == Tool.SMOKE || tool == Tool.EXPLORE) {
                 add("-simulate")

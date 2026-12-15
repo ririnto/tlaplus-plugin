@@ -246,6 +246,12 @@ class InstalledPackageIT : FunSpec({
             failed.path("exitCode").asInt() shouldNotBeExactly 0
             failed.path("stdout").asString() shouldContain "Invariant NeverTwo is violated"
             failed.has("behavior").shouldBeFalse()
+            val violation = execution(client.tool(CHECK, options + ("cfgFile" to invalid.absolutePathString())), failed = true)
+            violation.path("exitCode").asInt() shouldBe 12
+            violation.path("stdout").asString() shouldContain "Invariant NeverTwo is violated"
+            Files.list(directory).use { files ->
+                files.noneMatch { it.fileName.toString().startsWith("Finite_TTrace_") }.shouldBeTrue()
+            }
             val probe = mapOf(
                 "fileName" to models.resolve("DepthProbe.tla").absolutePathString(),
                 "cfgFile" to models.resolve("DepthProbe.cfg").absolutePathString()
