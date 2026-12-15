@@ -179,7 +179,7 @@ internal class TlaRunner {
                     }
                 )
                 add("-depth")
-                add(input.depth.toString())
+                add((if (tool == Tool.EXPLORE) input.depth - 1 else input.depth).toString())
             }
             addAll(input.options)
             add(input.file.fileName?.toString().orEmpty())

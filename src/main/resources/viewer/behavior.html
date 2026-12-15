@@ -292,7 +292,9 @@
         ) {
           const content =
             /^-+ MODULE (?:[^\n]*[/\\])?behavior_\d+_\d+ -+\n(?<body>STATE_[\s\S]+)\n=+\s*$/u.exec(
-              payload.behavior.replaceAll("\r\n", "\n")
+              payload.behavior
+                .replaceAll("\r\n", "\n")
+                .replaceAll(/^\\\* <[^\n]+>\n(?=STATE_\d+ ==)/gmu, "")
             );
           const trace = content
             ? parseStates(
