@@ -141,7 +141,7 @@ const runRelease = async (
   if (mode === "recover") {
     return await run(
       "bash",
-      ["scripts/recover-release.sh", tag, "123"],
+      [".github/scripts/recover-release.sh", tag, "123"],
       options,
       status
     );

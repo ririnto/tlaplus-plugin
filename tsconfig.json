@@ -1,13 +1,11 @@
 {
+  "extends": "@tsconfig/node-lts/tsconfig.json",
   "compilerOptions": {
-    "target": "ES2024",
-    "module": "NodeNext",
-    "types": ["node"],
-    "strict": true,
+    "lib": null,
+    "moduleResolution": "NodeNext",
     "noEmit": true,
-    "skipLibCheck": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["**/*"],
+  "include": ["**/*", "**/.*/**/*", "**/.*", "**/.*/**/.*"],
   "exclude": ["dist"]
 }

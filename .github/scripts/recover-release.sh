@@ -26,7 +26,7 @@ trap 'rm -rf -- "$root"' EXIT
 git show "$commit:.github/workflows/publish.yaml" > "$root/workflow"
 gh api "$run/artifacts?per_page=100" |
   jq -ers --rawfile workflow "$root/workflow" --arg id "$run_id" --arg tag "$tag" --arg commit "$commit" \
-    --slurpfile matrix .github/package-matrix.json -f scripts/release-artifacts.jq > "$root/artifacts.tsv"
+    --slurpfile matrix .github/package-matrix.json -f .github/scripts/release-artifacts.jq > "$root/artifacts.tsv"
 while IFS=$'\t' read -r name id digest; do
   gh api "repos/$repo/actions/artifacts/$id/zip" > "$root/artifact.zip"
   printf '%s  %s\n' "$digest" "$root/artifact.zip" | sha256sum --check >&2
@@ -57,6 +57,6 @@ done < "$root/artifacts.tsv"
 expected=$(bash scripts/npm-release.sh prepare "$tag" "$root" | jq -ce --arg commit "$commit" '.commit = $commit')
 jq -es --argjson expected "$expected" '. == [$expected]' "$root/npm-release/manifest.json" >&2
 if [ -d "$root/npm-stage" ]; then
-  jq -es --argjson manifest "$expected" -f scripts/npm-submissions.jq "$root/npm-stage/submissions.ndjson" >&2
+  jq -es --argjson manifest "$expected" -f .github/scripts/npm-submissions.jq "$root/npm-stage/submissions.ndjson" >&2
 fi
 printf '%s\n' "$expected"
