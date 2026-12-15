@@ -386,6 +386,15 @@ await describe(
       assert.equal(manifest.holdingTag, holding);
       await invoke("publish");
       assert.deepEqual(
+        calls("curl")
+          .flat()
+          .filter((arg) => String(arg).includes("/attestations/")),
+        names.map(
+          (name) =>
+            `https://registry.npmjs.org/-/npm/v1/attestations/${name.replace("/", "%2f")}@${version}`
+        )
+      );
+      assert.deepEqual(
         calls("npm", "publish").map((call) => call[2]),
         paths.map((file) => `./${file}`)
       );
@@ -417,6 +426,68 @@ await describe(
         1
       );
     });
+
+    await test("waits for the main attestation before the signature audit", async () => {
+      const { calls, invoke, setRegistry, workspace } = scenario();
+      setRegistry(registryState());
+      writeFileSync(path.join(workspace, "delayed-attestation"), "");
+      await invoke("promote");
+      assert.equal(calls("sleep").length, 1);
+      assert.equal(
+        calls("curl").filter((call) =>
+          call.includes(
+            `https://registry.npmjs.org/-/npm/v1/attestations/@tlaplus-mcp%2ftlaplus-mcp@${version}`
+          )
+        ).length,
+        2
+      );
+      assert.equal(calls("npm", "audit").length, 1);
+      assert.deepEqual(calls("npm", "publish"), []);
+      assert.equal(calls("npm", "dist-tag").length, names.length * 2);
+    });
+
+    const proof = {
+      predicateType: "https://slsa.dev/provenance/v1",
+      bundle: { dsseEnvelope: { payload: "e30=" } }
+    };
+    await Promise.all(
+      [
+        ["missing", "\n404"],
+        ["redirect", "{}\n302"],
+        ["unavailable", "{}\n503"],
+        ["invalid JSON", "invalid\n200"],
+        ["empty", '{"attestations":[]}\n200'],
+        [
+          "missing payload",
+          `${JSON.stringify({ attestations: [{ predicateType: proof.predicateType }] })}\n200`
+        ],
+        [
+          "malformed companion",
+          `${JSON.stringify({ attestations: [proof, {}] })}\n200`
+        ],
+        [
+          "duplicate",
+          `${JSON.stringify({ attestations: [proof, proof] })}\n200`
+        ]
+      ].map(async ([problem, response]) => {
+        await test(`blocks the audit on ${problem} attestations`, async () => {
+          const { calls, invoke, setRegistry } = scenario();
+          setRegistry(registryState());
+          const { stderr } = await invoke("promote", 1, {
+            ATTESTATION_RESPONSE: response
+          });
+          if (problem === "missing") {
+            assert.match(stderr, /timed out/iu);
+            assert.ok(calls("sleep").length > 1);
+          } else {
+            assert.deepEqual(calls("sleep"), []);
+          }
+          assert.deepEqual(calls("npm", "audit"), []);
+          assert.deepEqual(calls("npm", "dist-tag"), []);
+          assert.deepEqual(calls("npm", "publish"), []);
+        });
+      })
+    );
 
     await test("preflight rejects a missing, duplicate, or wrong-identity tarball", async () => {
       const { artifacts, calls, invoke } = scenario();
@@ -576,6 +647,7 @@ await describe(
     await Promise.all(
       (
         [
+          ["ATTESTATION_URL", "https://example.invalid/proof", 5],
           ["WRONG_INTEGRITY", main, 5],
           ["WRONG_BYTES", main, 1],
           ["WRONG_SOURCE", main, 5],
