@@ -24,17 +24,45 @@ check_log="$root/npm-release-checks.log"
 
 add_tarball() {
   local name=$1 prefix=$2 tarball packed integrity shasum
-  local candidates=("$root/$prefix"[0-9]*.tgz)
   tarball="$prefix$version.tgz"
-  if [ "${#candidates[@]}" -ne 1 ] || [ "${candidates[0]}" != "$root/$tarball" ] || [ ! -f "$root/$tarball" ]; then
-    fail "Expected exactly one tarball at $root/$tarball"
+  if [ ! -f "$root/$tarball" ] || [ -L "$root/$tarball" ]; then
+    fail "Expected a regular tarball at $root/$tarball"
   fi
   if ! packed=$(tar -xOf "$root/$tarball" package/package.json |
-    jq -ce --arg name "$name" --arg version "$version" 'select(.name == $name and .version == $version)'); then
+    jq -ces --arg name "$name" --arg version "$version" --arg main "$main" '
+      select(length == 1) | .[0]
+      | select(.name == $name and .version == $version
+          and .repository.url == "git+https://github.com/ririnto/tlaplus-plugin.git"
+          and .tag == null and .private != true and .scripts == null
+          and .dependencies == null and .peerDependencies == null
+          and (if $name == $main then .publishConfig == {access:"public"}
+              and .os == null and .cpu == null and .libc == null
+            else ($name | ltrimstr($main + "-") | split("-")) as $platform
+              | .os == [$platform[0]] and .cpu == [$platform[1]]
+                and .libc == (if $platform[2] == "gnu" then ["glibc"]
+                  elif $platform[2] == "musl" then ["musl"] else null end)
+                and .optionalDependencies == null and .publishConfig == null end))'); then
     fail "Expected $name@$version in $tarball"
   fi
-  if [ "$name" = "$main" ] && ! jq -e --argjson deps "$dependencies" '.optionalDependencies == $deps' <<<"$packed" >>"$check_log"; then
-    fail "Expected all platform dependencies at $version in $tarball"
+  if [ "$name" = "$main" ]; then
+    if ! jq -e --argjson deps "$dependencies" '.optionalDependencies == $deps' <<<"$packed" >>"$check_log"; then
+      fail "Expected all platform dependencies at $version in $tarball"
+    fi
+    local copy target files
+    shopt -s dotglob nullglob
+    while IFS= read -r target; do
+      copy="npm-package-$target/$stem-$version.tgz"
+      files=("$root/npm-package-$target"/*)
+      if [ "${#files[@]}" -ne 2 ]; then
+        fail "Unexpected files in npm-package-$target"
+      fi
+      if [ "$copy" != "$tarball" ]; then
+        if [ ! -f "$root/$copy" ] || [ -L "$root/$copy" ] || ! tar -xOf "$root/$copy" package/package.json |
+          jq -es --argjson expected "$packed" '. == [$expected]' >>"$check_log"; then
+          fail "Conflicting main package in $copy"
+        fi
+      fi
+    done <<<"$platforms"
   fi
   integrity=$(openssl dgst -sha512 -binary "$root/$tarball" | openssl base64 -A)
   shasum=$(openssl dgst -sha1 -r "$root/$tarball" | cut -d ' ' -f 1)
@@ -56,7 +84,7 @@ make_manifest() {
   printf '%s\n' "${entries[@]}" |
     jq -cs --arg gitTag "$git_tag" --arg version "$version" --arg commit "$commit" \
       --arg toolsTag "$tools_tag" \
-      '{gitTag:$gitTag, version:$version, commit:$commit, holdingTag:("staged-" + $version), toolsTag:$toolsTag, packages:.}'
+      '{gitTag:$gitTag, version:$version, commit:$commit, toolsTag:$toolsTag, packages:.}'
 }
 
 if [ "$mode" = prepare ]; then

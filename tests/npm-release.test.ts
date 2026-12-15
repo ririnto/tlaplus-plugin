@@ -39,7 +39,6 @@ const platforms = [
 const names = [...platforms.map((platform) => `${main}-${platform}`), main];
 const tag = "2026.9.9-9";
 const version = "1.8.0-2026.9.9.9";
-const holding = `staged-${version}`;
 const tools = "tlaplus-1.8.0";
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const shim = fileURLToPath(
@@ -186,6 +185,18 @@ const readRecords = (file: string) => {
   return readFileSync(file, "utf-8").trim().split("\n");
 };
 
+const buildJobs = (commit: string) =>
+  platforms.map((platform) => ({
+    name: `Build and check release packages / Native package (${platform})`,
+    run_id: 123,
+    head_sha: commit,
+    run_attempt: 1,
+    status: "completed",
+    conclusion: "success",
+    started_at: "2026-12-14T22:00:00Z",
+    completed_at: "2026-12-14T22:30:00Z"
+  }));
+
 const scenario = () => {
   const workspace = mkdtempSync(path.join(root, "scenario "));
   const artifacts = path.join(workspace, "release artifacts");
@@ -228,9 +239,8 @@ const registryState = (
     names.map((name) => [
       name,
       {
-        ...(published.includes(name) && { [holding]: version }),
         latest: older,
-        [tools]: older
+        [tools]: published.includes(name) ? version : older
       }
     ])
   );
@@ -332,7 +342,19 @@ await describe(
               JSON.stringify({
                 name,
                 version,
+                repository: {
+                  type: "git",
+                  url: "git+https://github.com/ririnto/tlaplus-plugin.git"
+                },
+                ...(name !== main && {
+                  os: [platform.split("-")[0]],
+                  cpu: [platform.split("-")[1]],
+                  ...(platform.startsWith("linux-") && {
+                    libc: [platform.endsWith("-gnu") ? "glibc" : "musl"]
+                  })
+                }),
                 ...(name === main && {
+                  publishConfig: { access: "public" },
                   optionalDependencies: Object.fromEntries(
                     names.slice(0, -1).map((pkg) => [pkg, version])
                   )
@@ -359,6 +381,16 @@ await describe(
           })
         ))
       );
+      const parent = paths.at(-1);
+      assert.ok(parent !== undefined);
+      for (const platform of platforms) {
+        if (platform !== "linux-x64-gnu") {
+          cpSync(
+            path.join(packs, parent),
+            path.join(packs, `npm-package-${platform}`, path.basename(parent))
+          );
+        }
+      }
       mkdirSync(bin);
       for (const command of ["npm", "git", "gh", "env", "curl", "sleep"]) {
         symlinkSync(shim, path.join(bin, command));
@@ -369,6 +401,133 @@ await describe(
       writeFileSync(
         path.join(packs, "npm-release", "manifest.json"),
         JSON.stringify(manifest)
+      );
+    });
+
+    await test("only successful native builds supply the publisher's immutable artifact IDs", async () => {
+      const releaseRun = {
+        id: 123,
+        head_sha: "a".repeat(40),
+        head_branch: "2026.12.14-1"
+      };
+      const jobs = buildJobs(releaseRun.head_sha);
+      const artifacts = platforms.map((platform, index) => ({
+        name: `npm-package-${platform}`,
+        id: index + 1,
+        expired: false,
+        workflow_run: releaseRun,
+        created_at: "2026-12-14T22:25:00Z",
+        digest: `sha256:${"b".repeat(64)}`
+      }));
+      const gate = async (
+        builds: typeof jobs,
+        uploads = artifacts,
+        status = 5
+      ) =>
+        await run(
+          "jq",
+          [
+            "-ers",
+            "--arg",
+            "phase",
+            "preflight",
+            "--arg",
+            "id",
+            String(releaseRun.id),
+            "--arg",
+            "tag",
+            releaseRun.head_branch,
+            "--arg",
+            "commit",
+            releaseRun.head_sha,
+            "--argjson",
+            "attempt",
+            "2",
+            "--slurpfile",
+            "matrix",
+            ".github/package-matrix.json",
+            "-f",
+            ".github/scripts/release-artifacts.jq"
+          ],
+          { cwd: repo, env: baseEnv },
+          status,
+          [
+            { jobs: builds.slice(0, 4) },
+            { jobs: builds.slice(4) },
+            { artifacts: uploads, total_count: uploads.length }
+          ]
+            .map((value) => JSON.stringify(value))
+            .join("\n")
+        );
+      const retry = {
+        ...jobs[0],
+        run_attempt: 2,
+        started_at: "2026-12-14T22:40:00Z",
+        completed_at: "2026-12-14T23:00:00Z"
+      };
+      const retried = [
+        { ...jobs[0], conclusion: "failure" },
+        ...jobs.slice(1),
+        retry
+      ];
+      const replaced = [
+        { ...artifacts[0], id: 8, created_at: "2026-12-14T22:55:00Z" },
+        ...artifacts.slice(1)
+      ];
+      const priorManifest = { ...artifacts[0], name: "npm-release", id: 9 };
+      const preflight = {
+        ...jobs[0],
+        name: "Verify release tarballs",
+        conclusion: "failure"
+      };
+      const afterTeardown = await gate(
+        [...retried, { ...jobs[1], run_attempt: 2 }],
+        [...artifacts, replaced[0]],
+        0
+      );
+      const afterManifest = await gate(
+        [...jobs, preflight],
+        [...artifacts, priorManifest],
+        0
+      );
+      const [initial, resumed] = await Promise.all([
+        gate(jobs, artifacts, 0),
+        gate(retried, replaced, 0)
+      ]);
+      assert.equal(afterTeardown.stdout, resumed.stdout);
+      assert.equal(afterManifest.stdout, initial.stdout);
+      assert.equal(initial.stdout, "ids=1,2,3,4,5,6,7\n");
+      assert.equal(resumed.stdout, "ids=8,2,3,4,5,6,7\n");
+      await Promise.all(
+        [
+          gate(jobs.slice(1)),
+          gate(jobs, [...artifacts, priorManifest]),
+          gate(jobs, [...artifacts, { ...priorManifest, name: "unexpected" }]),
+          gate(jobs, [...artifacts, { ...artifacts[0], id: 11 }]),
+          gate(retried, [...replaced, { ...artifacts[0], id: 12 }]),
+          ...["failure", "cancelled", "skipped"].map(
+            async (conclusion) =>
+              await gate([...jobs, { ...retry, conclusion }], replaced)
+          ),
+          gate(retried),
+          gate(jobs, artifacts.slice(1)),
+          gate(jobs, [...artifacts, artifacts[0]]),
+          ...[
+            { expired: true },
+            { digest: "" },
+            { workflow_run: { ...releaseRun, id: 124 } },
+            { workflow_run: { ...releaseRun, head_sha: "other" } }
+          ].map(
+            async (change) =>
+              await gate(jobs, [
+                { ...artifacts[0], ...change },
+                ...artifacts.slice(1)
+              ])
+          )
+        ].map(async (result) => {
+          const { stdout } = await result;
+          assert.equal(stdout, "");
+        })
       );
     });
 
@@ -390,13 +549,12 @@ await describe(
         manifest.packages.map((pkg) => pkg.tarball),
         paths
       );
-      assert.equal(manifest.holdingTag, holding);
       await invoke("publish");
       assert.deepEqual(
         calls("curl")
           .flat()
           .filter((arg) => String(arg).includes("/attestations/")),
-        names.map(
+        [...names.slice(0, -1), ...names].map(
           (name) =>
             `https://registry.npmjs.org/-/npm/v1/attestations/${name.replace("/", "%2f")}@${version}`
         )
@@ -407,14 +565,16 @@ await describe(
       );
       assert.deepEqual(
         calls("npm", "dist-tag", "add").map((call) => call.slice(3, 5)),
-        names.flatMap((name) => [
-          [`${name}@${version}`, tools],
-          [`${name}@${version}`, "latest"]
-        ])
+        names.map((name) => [`${name}@${version}`, "latest"])
       );
       const events = calls();
+      const parent = events.findLastIndex((call) => call[1] === "publish");
+      assert.equal(
+        events.slice(0, parent).filter((call) => call[1] === "audit").length,
+        1
+      );
       const beforeTags = events.slice(
-        events.findLastIndex((call) => call[1] === "publish") + 1,
+        parent + 1,
         events.findIndex((call) => call[1] === "dist-tag")
       );
       assert.equal(
@@ -450,7 +610,7 @@ await describe(
       );
       assert.equal(calls("npm", "audit").length, 1);
       assert.deepEqual(calls("npm", "publish"), []);
-      assert.equal(calls("npm", "dist-tag").length, names.length * 2);
+      assert.equal(calls("npm", "dist-tag").length, names.length);
     });
 
     const proof = {
@@ -507,12 +667,31 @@ await describe(
       const duplicate = first.replace(version, "1.0.0");
       writeFileSync(duplicate, original);
       const { stderr: duplicated } = await invoke("publish", 1);
-      assert.ok(duplicated.includes(paths[0]));
+      assert.match(duplicated, /Unexpected files/u);
       rmSync(duplicate);
       writeFileSync(first, readFileSync(path.join(artifacts, paths[1])));
       const { stderr: wrongIdentity } = await invoke("publish", 1);
       assert.ok(wrongIdentity.includes(names[0]));
       assert.deepEqual(calls("npm", "publish"), []);
+    });
+
+    await test("requires both macOS packages and rejects unexpected archives before any write", async () => {
+      const { artifacts, calls, invoke } = scenario();
+      const mac = path.join(artifacts, paths[0]);
+      const extra = path.join(artifacts, "npm-package-darwin-x64", "extra.tgz");
+      cpSync(mac, extra);
+      await invoke("publish", 1);
+      rmSync(extra);
+      const copy = path.join(
+        path.dirname(mac),
+        path.basename(paths[names.length - 1])
+      );
+      cpSync(mac, copy);
+      const { stderr } = await invoke("publish", 1);
+      assert.match(stderr, /Conflicting main package/u);
+      rmSync(mac);
+      await invoke("publish", 1);
+      assert.deepEqual(calls("npm"), []);
     });
 
     await test("rejects a tarball changed after preflight before publishing", async () => {
@@ -521,6 +700,35 @@ await describe(
       const { stderr } = await invoke("publish", 1);
       assert.match(stderr, /Release metadata does not match/u);
       assert.deepEqual(calls("npm", "publish"), []);
+    });
+
+    await test("retries a failed macOS upload without replacing the successful sibling", async () => {
+      const { calls, invoke, setRegistry } = scenario();
+      setRegistry(registryState([]));
+      await invoke("publish", 42, { FAIL_PUBLISH: names[1] });
+      assert.deepEqual(
+        calls("npm", "publish").map((call) => call[2]),
+        paths.slice(0, 2).map((file) => `./${file}`)
+      );
+      assert.deepEqual(calls("npm", "dist-tag"), []);
+      await invoke("publish");
+      await invoke("publish");
+      assert.deepEqual(
+        calls("npm", "publish").map((call) => call[2]),
+        [paths[0], paths[1], ...paths.slice(1)].map((file) => `./${file}`)
+      );
+      assert.equal(calls("npm", "dist-tag").length, names.length);
+    });
+
+    await test("a bad child signature blocks the parent and latest", async () => {
+      const { calls, invoke, setRegistry } = scenario();
+      setRegistry(registryState([]));
+      await invoke("publish", 42, { BAD_SIGNATURE: "1" });
+      assert.deepEqual(
+        calls("npm", "publish").map((call) => call[2]),
+        paths.slice(0, -1).map((file) => `./${file}`)
+      );
+      assert.deepEqual(calls("npm", "dist-tag"), []);
     });
 
     await test("resumes after a lost response without republishing or repeating a completed alias", async () => {
@@ -533,10 +741,6 @@ await describe(
       assert.deepEqual(
         calls("npm", "publish").map((call) => call[2]),
         paths.slice(2).map((file) => `./${file}`)
-      );
-      assert.equal(
-        calls("npm", "dist-tag", "add", `${names[0]}@${version}`, tools).length,
-        1
       );
       assert.equal(
         calls("npm", "dist-tag", "add", `${names[0]}@${version}`, "latest")
@@ -552,13 +756,13 @@ await describe(
       [
         ["latest", "metadata"],
         [tools, "tags"],
-        [holding, "metadata"]
+        [tools, "metadata"]
       ].map(async ([alias, api]) => {
         await test(`rechecks stale ${api} after writing ${alias} without repeating a write`, async () => {
           const { calls, invoke, setRegistry } = scenario();
-          const publish = alias === holding;
-          const state = registryState(publish ? names.slice(1) : names);
-          for (const name of names.slice(1)) {
+          const publish = alias === tools;
+          const state = registryState(publish ? [] : names);
+          for (const name of publish ? [] : names.slice(1)) {
             state[name][tools] = version;
             state[name].latest = version;
           }
@@ -569,13 +773,16 @@ await describe(
             READBACK: "stale"
           });
           assert.ok(calls("sleep").length > 0);
-          assert.equal(calls("npm", "publish").length, publish ? 1 : 0);
+          assert.equal(
+            calls("npm", "publish").length,
+            publish ? names.length : 0
+          );
           assert.deepEqual(
             calls("npm", "dist-tag", "add").map((call) => call.slice(3, 5)),
-            [
-              [`${names[0]}@${version}`, tools],
-              [`${names[0]}@${version}`, "latest"]
-            ]
+            (publish ? names : names.slice(0, 1)).map((name) => [
+              `${name}@${version}`,
+              "latest"
+            ])
           );
         });
       })
@@ -583,17 +790,17 @@ await describe(
     await Promise.all(
       (
         [
-          ["timeout", "metadata", tools],
-          ["timeout", "tags", holding],
-          ["drift", "tags", tools],
-          ["holding", "metadata", tools],
+          ["timeout", "metadata", "latest"],
+          ["timeout", "tags", tools],
+          ["drift", "tags", "latest"],
+          ["foreign", "metadata", tools],
           ["integrity", "metadata", tools]
         ] as const
       ).map(async ([problem, api, alias]) => {
         await test(`stops on ${api} ${problem} after writing ${alias}`, async () => {
           const { calls, invoke, setRegistry } = scenario();
-          const publish = alias === holding;
-          setRegistry(registryState(publish ? names.slice(1) : names));
+          const publish = alias === tools;
+          setRegistry(registryState(publish ? [] : names));
           const { stderr } = await invoke(
             publish ? "publish" : "promote",
             problem === "timeout" ? 1 : 5,
@@ -682,12 +889,13 @@ await describe(
         [tools, "1.8.0-2026.9.10.1"],
         ["latest", "1.8.0-2026.10.1.1"],
         [tools, "unrecognized"],
-        [holding, "1.8.0-2026.9.9.8"]
+        [tools, "1.8.0-2026.9.9.8"]
       ].map(async ([alias, newer]) => {
         await test(`cannot promote over ${alias} at ${newer}`, async () => {
           const { calls, invoke, setRegistry, workspace } = scenario();
           const state = registryState();
           state[main][alias] = newer;
+          state[main].latest = alias === tools ? version : newer;
           setRegistry(state);
           await invoke("publish", 5);
           assert.deepEqual(
@@ -719,6 +927,7 @@ await describe(
           name,
           id,
           expired: false,
+          created_at: "2026-12-14T22:25:00Z",
           digest: `sha256:${createHash("sha256")
             .update(readFileSync(file))
             .digest("hex")}`,
@@ -732,12 +941,42 @@ await describe(
       const archives = await Promise.all(
         readdirSync(artifacts, { withFileTypes: true })
           .filter((file) => file.isDirectory())
-          .map(async ({ name }, index) => await archive(name, index + 1))
+          .map(async ({ name }, index) => await archive(name, index + 2))
       );
+      const jobs = buildJobs(manifest.commit);
+      const preflight = { ...jobs[0], name: "Verify release tarballs" };
+      writeFileSync(
+        path.join(workspace, "jobs.json"),
+        JSON.stringify({
+          jobs: [
+            ...jobs,
+            {
+              ...preflight,
+              started_at: "2026-12-14T21:00:00Z",
+              completed_at: "2026-12-14T21:30:00Z",
+              conclusion: "failure"
+            },
+            { ...preflight, run_attempt: 2 },
+            {
+              ...jobs[0],
+              name: "Submit the verified npm tarballs for approval"
+            }
+          ]
+        })
+      );
+      const previous = {
+        ...archives[0],
+        id: 1,
+        name: "npm-release",
+        created_at: "2026-12-14T21:25:00Z"
+      };
       const inventory = path.join(workspace, "artifacts.json");
       writeFileSync(
         inventory,
-        JSON.stringify({ total_count: archives.length, artifacts: archives })
+        JSON.stringify({
+          total_count: archives.length + 1,
+          artifacts: [previous, ...archives]
+        })
       );
       await Promise.all(
         Object.entries({
@@ -756,6 +995,7 @@ await describe(
         calls(
           "gh",
           "api",
+          "--paginate",
           "repos/ririnto/tlaplus-plugin/actions/runs/123/artifacts?per_page=100"
         ),
         []
@@ -789,7 +1029,7 @@ await describe(
             total_count: archives.length + 1,
             artifacts: [
               ...archives,
-              await archive("npm-stage", archives.length + 1)
+              await archive("npm-stage", archives.length + 2)
             ]
           })
         );
@@ -802,7 +1042,7 @@ await describe(
       };
       assert.equal(await recoverStaged(7), "");
       assert.equal(await recoverStaged(8), stdout);
-      appendFileSync(path.join(workspace, "1.zip"), "changed");
+      appendFileSync(path.join(workspace, "2.zip"), "changed");
       const invalid = await invoke("recover", 1, staged);
       assert.equal(invalid.stdout, "");
       assert.deepEqual(calls("npm"), []);
