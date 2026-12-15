@@ -135,7 +135,7 @@ npm test
 ```
 
 Dependencies install with pnpm from the version catalog in `pnpm-workspace.yaml`.
-Packing, the consumer test, and release staging use the npm CLI.
+Packing, the consumer test, and publishing use the npm CLI.
 
 `npm test` type-checks the project and tests the editor launchers.
 It packs the main and platform packages and tests the installed stdio entry point without Java on the consumer's `PATH`.
@@ -162,7 +162,9 @@ For example, the first release on January 2, 2026 uses `2026.1.2-1`.
 Pushing that Git tag starts the publish workflow.
 With TLA+ tools `1.7.4`, the corresponding npm version is `1.7.4-2026.1.2.1`.
 The MCP server reports the package version in its initialize response.
-Follow the [npm release procedure](docs/npm-release.md) to approve the seven native packages, approve the main package, move the consumer dist-tags, and create the GitHub Release.
+The workflow publishes the seven native packages and then the main package using npm trusted publishing.
+It verifies all eight registry tarballs and their provenance before updating consumer dist-tags.
+Follow the [npm release procedure](docs/npm-release.md) to resume a partial run, promote a published version, or create the GitHub Release.
 
 - [AgentSkills](https://github.com/tlaplus/AgentSkills)
 - [VS Code extension](https://github.com/tlaplus/vscode-tlaplus)
