@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
 import path from "node:path";
 
 import { object, releaseManifest } from "./npm-release-data.ts";
@@ -22,7 +28,9 @@ appendFileSync(
   `${JSON.stringify([cmd, ...args])}\n`
 );
 
-if (cmd === "git") {
+if (cmd === "sleep") {
+  assert.ok(Number(args[0]) > 0);
+} else if (cmd === "git") {
   if (args[0] === "fetch") {
     assert.deepEqual(args, ["fetch", "--no-tags", "--depth=1", "origin", ref]);
   } else if (args[0] === "show") {
@@ -215,23 +223,44 @@ if (cmd === "git") {
   }
 } else {
   const stateFile = path.join(fixture, "registry.json");
+  const previous = path.join(fixture, "previous.json");
   const state = object(JSON.parse(readFileSync(stateFile, "utf-8")));
   if (cmd === "curl") {
     const url = args.find((arg) => arg.startsWith(`${registry}/`));
     assert.ok(url !== undefined && url.startsWith(`${registry}/`));
     const pkg = packages.find(
       ({ name }) =>
+        decodeURIComponent(url).endsWith(`/${name}/dist-tags`) ||
         decodeURIComponent(url).endsWith(`/${name}/${version}`) ||
         decodeURIComponent(url).endsWith(`/${name}`) ||
         url.includes(`/${name}/-/`)
     );
     assert.ok(pkg, url);
     const { name, integrity, shasum, tarball } = pkg;
-    const tags = object(state[name]);
+    const canonical =
+      url === `${registry}/-/package/${name.replace("/", "%2f")}/dist-tags`;
+    let tags = object(state[name]);
+    if (
+      name === packages[0].name &&
+      existsSync(previous) &&
+      canonical === (process.env.READBACK_API === "tags")
+    ) {
+      tags = object(JSON.parse(readFileSync(previous, "utf-8")));
+      if (process.env.READBACK === "stale") {
+        unlinkSync(previous);
+      } else if (process.env.READBACK === "drift") {
+        tags[toolsTag] = "1.7.4-2026.9.9.7";
+      } else if (process.env.READBACK === "holding") {
+        tags[holdingTag] = "1.7.4-2026.9.9.8";
+      }
+    }
     const filename = name.slice(name.indexOf("/") + 1);
     const tarballUrl = `${registry}/${name}/-/${filename}-${version}.tgz`;
     const predicateType = "https://slsa.dev/provenance/v1";
-    if (decodeURIComponent(url) === `${registry}/${name}/${version}`) {
+    if (canonical) {
+      console.log(JSON.stringify(tags));
+      console.log(200);
+    } else if (decodeURIComponent(url) === `${registry}/${name}/${version}`) {
       console.log(
         process.env.VERSION_RESPONSE ?? `"version not found: ${version}"\n404`
       );
@@ -267,7 +296,9 @@ if (cmd === "git") {
                   shasum,
                   tarball: tarballUrl,
                   integrity:
-                    name === process.env.WRONG_INTEGRITY
+                    name === process.env.WRONG_INTEGRITY ||
+                    (existsSync(previous) &&
+                      process.env.READBACK === "integrity")
                       ? "mismatch"
                       : integrity,
                   attestations: { provenance: { predicateType } }
@@ -277,6 +308,7 @@ if (cmd === "git") {
           }
         })
       );
+      console.log(200);
     }
   } else {
     assert.equal(cmd, "npm");
@@ -297,6 +329,12 @@ if (cmd === "git") {
       ]);
       const tags = object(state[pkg.name]);
       assert.equal(tags[holdingTag], undefined);
+      if (
+        process.env.READBACK_TAG === holdingTag &&
+        pkg.name === packages[0].name
+      ) {
+        writeFileSync(previous, JSON.stringify(tags));
+      }
       tags[holdingTag] = version;
       if (process.env.LOST_RECEIPT === pkg.name) {
         process.exitCode = 42;
@@ -317,6 +355,12 @@ if (cmd === "git") {
       if (process.env.FAIL_ALIAS === pkg.name && args[3] === "latest") {
         process.exitCode = 42;
       } else {
+        if (
+          process.env.READBACK_TAG === args[3] &&
+          pkg.name === packages[0].name
+        ) {
+          writeFileSync(previous, JSON.stringify(state[pkg.name]));
+        }
         object(state[pkg.name])[args[3]] = version;
       }
     }
