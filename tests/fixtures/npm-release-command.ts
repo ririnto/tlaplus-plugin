@@ -75,12 +75,13 @@ if (cmd === "sleep") {
   }
 } else if (cmd === "gh") {
   if (args[0] === "api") {
-    const [, endpoint] = args;
+    const endpoint = args.at(-1);
     const source = `repos/${repo}/actions/runs/123`;
     if (endpoint === source) {
       console.log(
         JSON.stringify({
           id: 123,
+          run_attempt: 2,
           event: process.env.SOURCE_EVENT ?? "push",
           repository: { full_name: repo },
           head_repository: { full_name: process.env.SOURCE_REPO ?? repo },
@@ -91,12 +92,14 @@ if (cmd === "sleep") {
           conclusion: process.env.SOURCE_RESULT ?? "success"
         })
       );
+    } else if (endpoint === `${source}/jobs?filter=all&per_page=100`) {
+      process.stdout.write(readFileSync(path.join(fixture, "jobs.json")));
     } else if (endpoint === `${source}/artifacts?per_page=100`) {
       process.stdout.write(readFileSync(path.join(fixture, "artifacts.json")));
     } else {
       const id =
         /^repos\/ririnto\/tlaplus-plugin\/actions\/artifacts\/(?<id>\d+)\/zip$/u.exec(
-          endpoint
+          endpoint ?? ""
         )?.groups?.id;
       assert.ok(id !== undefined);
       process.stdout.write(readFileSync(path.join(fixture, `${id}.zip`)));

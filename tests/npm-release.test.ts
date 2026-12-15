@@ -185,6 +185,18 @@ const readRecords = (file: string) => {
   return readFileSync(file, "utf-8").trim().split("\n");
 };
 
+const buildJobs = (commit: string) =>
+  platforms.map((platform) => ({
+    name: `Build and check release packages / Native package (${platform})`,
+    run_id: 123,
+    head_sha: commit,
+    run_attempt: 1,
+    status: "completed",
+    conclusion: "success",
+    started_at: "2026-12-14T22:00:00Z",
+    completed_at: "2026-12-14T22:30:00Z"
+  }));
+
 const scenario = () => {
   const workspace = mkdtempSync(path.join(root, "scenario "));
   const artifacts = path.join(workspace, "release artifacts");
@@ -398,16 +410,7 @@ await describe(
         head_sha: "a".repeat(40),
         head_branch: "2026.12.14-1"
       };
-      const jobs = platforms.map((platform) => ({
-        name: `Build and check release packages / Native package (${platform})`,
-        run_id: releaseRun.id,
-        head_sha: releaseRun.head_sha,
-        run_attempt: 1,
-        status: "completed",
-        conclusion: "success",
-        started_at: "2026-12-14T22:00:00Z",
-        completed_at: "2026-12-14T22:30:00Z"
-      }));
+      const jobs = buildJobs(releaseRun.head_sha);
       const artifacts = platforms.map((platform, index) => ({
         name: `npm-package-${platform}`,
         id: index + 1,
@@ -425,22 +428,28 @@ await describe(
           "jq",
           [
             "-ers",
+            "--arg",
+            "phase",
+            "preflight",
+            "--arg",
+            "id",
+            String(releaseRun.id),
+            "--arg",
+            "tag",
+            releaseRun.head_branch,
+            "--arg",
+            "commit",
+            releaseRun.head_sha,
+            "--argjson",
+            "attempt",
+            "2",
             "--slurpfile",
             "matrix",
             ".github/package-matrix.json",
             "-f",
-            ".github/scripts/build-artifacts.jq"
+            ".github/scripts/release-artifacts.jq"
           ],
-          {
-            cwd: repo,
-            env: {
-              ...baseEnv,
-              GITHUB_RUN_ID: String(releaseRun.id),
-              GITHUB_SHA: releaseRun.head_sha,
-              GITHUB_REF_NAME: releaseRun.head_branch,
-              GITHUB_RUN_ATTEMPT: "2"
-            }
-          },
+          { cwd: repo, env: baseEnv },
           status,
           [
             { jobs: builds.slice(0, 4) },
@@ -465,15 +474,37 @@ await describe(
         { ...artifacts[0], id: 8, created_at: "2026-12-14T22:55:00Z" },
         ...artifacts.slice(1)
       ];
+      const priorManifest = { ...artifacts[0], name: "npm-release", id: 9 };
+      const preflight = {
+        ...jobs[0],
+        name: "Verify release tarballs",
+        conclusion: "failure"
+      };
+      const afterTeardown = await gate(
+        [...retried, { ...jobs[1], run_attempt: 2 }],
+        [...artifacts, replaced[0]],
+        0
+      );
+      const afterManifest = await gate(
+        [...jobs, preflight],
+        [...artifacts, priorManifest],
+        0
+      );
       const [initial, resumed] = await Promise.all([
         gate(jobs, artifacts, 0),
         gate(retried, replaced, 0)
       ]);
+      assert.equal(afterTeardown.stdout, resumed.stdout);
+      assert.equal(afterManifest.stdout, initial.stdout);
       assert.equal(initial.stdout, "ids=1,2,3,4,5,6,7\n");
       assert.equal(resumed.stdout, "ids=8,2,3,4,5,6,7\n");
       await Promise.all(
         [
           gate(jobs.slice(1)),
+          gate(jobs, [...artifacts, priorManifest]),
+          gate(jobs, [...artifacts, { ...priorManifest, name: "unexpected" }]),
+          gate(jobs, [...artifacts, { ...artifacts[0], id: 11 }]),
+          gate(retried, [...replaced, { ...artifacts[0], id: 12 }]),
           ...["failure", "cancelled", "skipped"].map(
             async (conclusion) =>
               await gate([...jobs, { ...retry, conclusion }], replaced)
@@ -889,6 +920,7 @@ await describe(
           name,
           id,
           expired: false,
+          created_at: "2026-12-14T22:25:00Z",
           digest: `sha256:${createHash("sha256")
             .update(readFileSync(file))
             .digest("hex")}`,
@@ -902,12 +934,42 @@ await describe(
       const archives = await Promise.all(
         readdirSync(artifacts, { withFileTypes: true })
           .filter((file) => file.isDirectory())
-          .map(async ({ name }, index) => await archive(name, index + 1))
+          .map(async ({ name }, index) => await archive(name, index + 2))
       );
+      const jobs = buildJobs(manifest.commit);
+      const preflight = { ...jobs[0], name: "Verify release tarballs" };
+      writeFileSync(
+        path.join(workspace, "jobs.json"),
+        JSON.stringify({
+          jobs: [
+            ...jobs,
+            {
+              ...preflight,
+              started_at: "2026-12-14T21:00:00Z",
+              completed_at: "2026-12-14T21:30:00Z",
+              conclusion: "failure"
+            },
+            { ...preflight, run_attempt: 2 },
+            {
+              ...jobs[0],
+              name: "Submit the verified npm tarballs for approval"
+            }
+          ]
+        })
+      );
+      const previous = {
+        ...archives[0],
+        id: 1,
+        name: "npm-release",
+        created_at: "2026-12-14T21:25:00Z"
+      };
       const inventory = path.join(workspace, "artifacts.json");
       writeFileSync(
         inventory,
-        JSON.stringify({ total_count: archives.length, artifacts: archives })
+        JSON.stringify({
+          total_count: archives.length + 1,
+          artifacts: [previous, ...archives]
+        })
       );
       await Promise.all(
         Object.entries({
@@ -926,6 +988,7 @@ await describe(
         calls(
           "gh",
           "api",
+          "--paginate",
           "repos/ririnto/tlaplus-plugin/actions/runs/123/artifacts?per_page=100"
         ),
         []
@@ -959,7 +1022,7 @@ await describe(
             total_count: archives.length + 1,
             artifacts: [
               ...archives,
-              await archive("npm-stage", archives.length + 1)
+              await archive("npm-stage", archives.length + 2)
             ]
           })
         );
@@ -972,7 +1035,7 @@ await describe(
       };
       assert.equal(await recoverStaged(7), "");
       assert.equal(await recoverStaged(8), stdout);
-      appendFileSync(path.join(workspace, "1.zip"), "changed");
+      appendFileSync(path.join(workspace, "2.zip"), "changed");
       const invalid = await invoke("recover", 1, staged);
       assert.equal(invalid.stdout, "");
       assert.deepEqual(calls("npm"), []);

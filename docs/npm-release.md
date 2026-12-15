@@ -44,11 +44,22 @@ Registry writes are separate operations, so avoid concurrent manual changes.
 A newer or unknown version, mismatched tag, failed read or digest mismatch stops the run.
 Investigate any mismatch before resuming.
 
+GitHub [allows reruns for 30 days](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
+The native artifacts expire after **three days**.
+A failed-only retry needs every reused archive to remain available.
+A fresh manifest does not extend the lifetime of earlier uploads.
+If an archive expires, stop and reconcile published bytes and provenance before planning a new release.
+
+The workflow matches each upload to a job by name, run, commit and upload time.
+It requires a unique upload from each latest successful build and rejects ambiguous or unexpected files.
+An upload from a failed attempt cannot replace a missing successful upload.
+Preflight ignores a manifest from an earlier attempt and uploads a new one.
+
 - If a build failed, rerun failed jobs in that run so successful sibling uploads from earlier attempts remain eligible.
 - If publication or promotion stopped, check the cause and registry visibility before rerunning failed jobs.
 - After a lost response, the publisher verifies the exact version, tools alias, tarball bytes and signed provenance before skipping a completed upload.
 - The job rechecks the original artifacts, skips matching publications and leaves completed tag writes in place.
-- If a successful tag push already published the packages but the consumer tags still need updating, use the promotion-only path below.
+- Use promotion-only recovery only for a successful original run with all eight packages published.
 
 ### Promote an already published release
 
