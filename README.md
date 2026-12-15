@@ -160,7 +160,7 @@ Use a real UTC date with a four-digit year and no leading zeros in any field.
 Start the sequence at `1` each UTC day and increment it for each release that day.
 For example, the first release on January 2, 2026 uses `2026.1.2-1`.
 Pushing that Git tag starts the publish workflow.
-With TLA+ tools `1.7.4`, the corresponding npm version is `1.7.4-2026.1.2.1`.
+With TLA+ tools `1.8.0`, the corresponding npm version is `1.8.0-2026.1.2.1`.
 The MCP server reports the package version in its initialize response.
 The workflow publishes the seven native packages and then the main package using npm trusted publishing.
 It verifies all eight registry tarballs and their provenance before updating consumer dist-tags.

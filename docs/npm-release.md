@@ -14,7 +14,7 @@ OIDC cannot approve a staged submission.
 3. Push that Git tag at the reviewed release commit.
 4. Record the original **Publish package** run ID and confirm its commit matches the tag.
 
-For example, `2026.12.1-1` maps to npm version `1.7.4-2026.12.1.1` for TLA+ tools `1.7.4`.
+For example, `2026.12.1-1` maps to npm version `1.8.0-2026.12.1.1` for TLA+ tools `1.8.0`.
 The workflow checks the seven platform tarballs and the Linux x64 GNU build's main tarball against the manifest.
 It publishes missing versions with provenance under `staged-<npm-version>`, platforms first and main last.
 An existing version must match the verified release.
@@ -24,6 +24,7 @@ Once all eight holding tags resolve, the workflow downloads every registry tarba
 It runs `npm audit signatures` against the extracted package manifests without installing or running platform code.
 It checks the signed provenance against the package, digest, repository, tag, commit, workflow and original run.
 Only after all eight pass does it move the TLA+ tools dist-tag and `latest` for each platform and finally for the main package.
+For TLA+ tools `1.8.0`, this updates `tlaplus-1.8.0` and `latest` while preserving `tlaplus-1.7.4`.
 After every write, the workflow checks both the npm dist-tags endpoint and the package metadata.
 It retries only reads when a response still shows the exact previous tags or a new publication is still appearing.
 It waits up to five minutes in total between reads, in addition to request time.

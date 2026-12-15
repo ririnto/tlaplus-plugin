@@ -20,6 +20,7 @@
       "allDeclaredMethods": true,
       "allDeclaredFields": true
     },
+    { "type": "tlc2.module.Json", "allDeclaredMethods": true },
     {
       "type": "tlc2.module.Naturals",
       "allDeclaredMethods": true,
@@ -46,10 +47,20 @@
       "allDeclaredFields": true
     },
     {
+      "type": "tlc2.module.TLCBuiltInOverrides",
+      "allDeclaredConstructors": true
+    },
+    { "type": "tlc2.module.TLCEval", "allDeclaredMethods": true },
+    { "type": "tlc2.module.TLCExt", "allDeclaredMethods": true },
+    { "type": "tlc2.module.TLCGetSet", "allDeclaredMethods": true },
+    {
       "type": "tlc2.module.TransitiveClosure",
       "allDeclaredMethods": true,
       "allDeclaredFields": true
     },
+    { "type": "tlc2.module._JsonTrace", "allDeclaredMethods": true },
+    { "type": "tlc2.module._Possible", "allDeclaredMethods": true },
+    { "type": "tlc2.module._TLCTrace", "allDeclaredMethods": true },
     { "type": "tlc2.tool.fp.LSBDiskFPSet", "allDeclaredConstructors": true },
     { "type": "tlc2.tool.fp.MSBDiskFPSet", "allDeclaredConstructors": true },
     {

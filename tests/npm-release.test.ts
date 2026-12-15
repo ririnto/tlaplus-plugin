@@ -38,9 +38,9 @@ const platforms = [
 ];
 const names = [...platforms.map((platform) => `${main}-${platform}`), main];
 const tag = "2026.9.9-9";
-const version = "1.7.4-2026.9.9.9";
+const version = "1.8.0-2026.9.9.9";
 const holding = `staged-${version}`;
-const tools = "tlaplus-1.7.4";
+const tools = "tlaplus-1.8.0";
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const shim = fileURLToPath(
   new URL("fixtures/npm-release-command.ts", import.meta.url)
@@ -223,7 +223,7 @@ const scenario = () => {
 const registryState = (
   published = names
 ): Record<string, Record<string, string>> => {
-  const older = "1.7.4-2026.9.9.8";
+  const older = "1.8.0-2026.9.9.8";
   return Object.fromEntries(
     names.map((name) => [
       name,
@@ -279,12 +279,12 @@ await describe("release versions", { concurrency: 2 }, async () => {
         ["2026.4.31-1", ""],
         ["2026.2.29-1", ""],
         ["2100.2.29-1", ""],
-        ["2000.2.29-1", "1.7.4-2000.2.29.1\n"],
-        ["2024.2.29-99", "1.7.4-2024.2.29.99\n"],
-        ["2026.1.2-1", "1.7.4-2026.1.2.1\n"],
-        ["2026.1.12-12", "1.7.4-2026.1.12.12\n"],
-        ["2026.12.1-1", "1.7.4-2026.12.1.1\n"],
-        ["2026.12.31-100", "1.7.4-2026.12.31.100\n"]
+        ["2000.2.29-1", "1.8.0-2000.2.29.1\n"],
+        ["2024.2.29-99", "1.8.0-2024.2.29.99\n"],
+        ["2026.1.2-1", "1.8.0-2026.1.2.1\n"],
+        ["2026.1.12-12", "1.8.0-2026.1.12.12\n"],
+        ["2026.12.1-1", "1.8.0-2026.12.1.1\n"],
+        ["2026.12.31-100", "1.8.0-2026.12.31.100\n"]
       ] as const
     ).map(async ([releaseTag, npmVersion]) => {
       await test(`validates ${JSON.stringify(releaseTag)}`, async () => {
@@ -374,7 +374,14 @@ await describe(
 
     await test("publishes verified tarballs and promotes the main package last", async () => {
       const { calls, invoke, setRegistry } = scenario();
-      setRegistry(registryState([]));
+      setRegistry(
+        Object.fromEntries(
+          names.map((name) => [
+            name,
+            { latest: "1.7.4-2026.9.9.8", "tlaplus-1.7.4": "1.7.4-2026.9.9.8" }
+          ])
+        )
+      );
       assert.deepEqual(
         manifest.packages.map((pkg) => pkg.name),
         names
@@ -654,7 +661,7 @@ await describe(
           ["PROVENANCE_RUN", "124", 5],
           ["SIGNER_REF", "refs/heads/main", 1],
           ["MISSING_PROOF", main, 5],
-          ["OTHER_RELEASE", "1.7.4-2026.10.1.1", 5],
+          ["OTHER_RELEASE", "1.8.0-2026.10.1.1", 5],
           ["MOVED_TAG", "moved", 1],
           ["BAD_SIGNATURE", "1", 42]
         ] as const
@@ -671,11 +678,11 @@ await describe(
 
     await Promise.all(
       [
-        ["latest", "1.7.4-2026.9.9.10"],
-        [tools, "1.7.4-2026.9.10.1"],
-        ["latest", "1.7.4-2026.10.1.1"],
+        ["latest", "1.8.0-2026.9.9.10"],
+        [tools, "1.8.0-2026.9.10.1"],
+        ["latest", "1.8.0-2026.10.1.1"],
         [tools, "unrecognized"],
-        [holding, "1.7.4-2026.9.9.8"]
+        [holding, "1.8.0-2026.9.9.8"]
       ].map(async ([alias, newer]) => {
         await test(`cannot promote over ${alias} at ${newer}`, async () => {
           const { calls, invoke, setRegistry, workspace } = scenario();
