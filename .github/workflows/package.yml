@@ -59,7 +59,7 @@ jobs:
           else
             pnpm exec playwright install --with-deps chromium
           fi
-          pnpm check:test:viewer
+          pnpm test:viewer
   policy-checks:
     name: Markdown and TypeScript script policy
     if: github.event_name == 'pull_request'
