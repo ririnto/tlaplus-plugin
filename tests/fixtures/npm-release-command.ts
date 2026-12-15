@@ -257,9 +257,9 @@ if (cmd === "sleep") {
       if (process.env.READBACK === "stale") {
         unlinkSync(previous);
       } else if (process.env.READBACK === "drift") {
-        tags[toolsTag] = "1.7.4-2026.9.9.7";
+        tags[toolsTag] = "1.8.0-2026.9.9.7";
       } else if (process.env.READBACK === "foreign") {
-        tags.foreign = "1.7.4-2026.9.9.8";
+        tags.foreign = "1.8.0-2026.9.9.8";
       }
     }
     const filename = name.slice(name.indexOf("/") + 1);

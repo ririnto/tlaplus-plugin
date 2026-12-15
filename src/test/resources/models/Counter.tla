@@ -1,5 +1,6 @@
 ----------------------------- MODULE Counter -----------------------------
-EXTENDS Naturals
+EXTENDS Naturals, TLCExt
+ASSUME TLCFP(0) # TLCFP(1)
 VARIABLE x
 Init == x = 0
 Next == x' = (x + 1) % 3

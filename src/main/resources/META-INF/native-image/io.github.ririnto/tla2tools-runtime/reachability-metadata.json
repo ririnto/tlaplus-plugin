@@ -21,6 +21,11 @@
       "allDeclaredFields": true
     },
     {
+      "type": "tlc2.module.Json",
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "tlc2.module.Naturals",
       "allDeclaredMethods": true,
       "allDeclaredFields": true
@@ -46,7 +51,41 @@
       "allDeclaredFields": true
     },
     {
+      "type": "tlc2.module.TLCBuiltInOverrides",
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "tlc2.module.TLCEval",
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "tlc2.module.TLCExt",
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "tlc2.module.TLCGetSet",
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "tlc2.module.TransitiveClosure",
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "tlc2.module._JsonTrace",
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "tlc2.module._Possible",
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "tlc2.module._TLCTrace",
       "allDeclaredMethods": true,
       "allDeclaredFields": true
     },

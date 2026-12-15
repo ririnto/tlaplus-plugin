@@ -69,6 +69,25 @@ const cases = [
     states: 2
   },
   {
+    name: "a TLC 1.8 behavior with action locations",
+    result: {
+      ...sampledBehavior,
+      behavior: sampledBehavior.behavior
+        .replace(
+          "STATE_1",
+          String.raw`\* <Init line 4, col 9 to line 4, col 13 of module Counter>
+STATE_1`
+        )
+        .replace(
+          "STATE_2",
+          String.raw`\* <Next line 5, col 9 to line 5, col 24 of module Counter>
+STATE_2`
+        )
+    },
+    heading: "Sampled behavior",
+    states: 2
+  },
+  {
     name: "a numbered counterexample",
     result: numberedCounterexample,
     heading: "Counterexample",

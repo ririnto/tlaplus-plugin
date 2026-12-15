@@ -229,7 +229,7 @@ class InstalledPackageIT : FunSpec({
             val config = Files.writeString(directory.resolve("Finite.cfg"), "INIT Init\nNEXT Next\n")
             val invalid = Files.writeString(directory.resolve("Invalid.cfg"), "INIT Init\nNEXT Next\nINVARIANT NeverTwo\n")
             val options = mapOf("fileName" to model.absolutePathString(), "cfgFile" to config.absolutePathString())
-            val traces = listOf(3, 7).associateWith { requested ->
+            val traces = listOf(1, 3, 7).associateWith { requested ->
                 client.startTool(EXPLORE, options + ("behaviorLength" to requested))
             }
             for ((requested, id) in traces) {
@@ -246,6 +246,12 @@ class InstalledPackageIT : FunSpec({
             failed.path("exitCode").asInt() shouldNotBeExactly 0
             failed.path("stdout").asString() shouldContain "Invariant NeverTwo is violated"
             failed.has("behavior").shouldBeFalse()
+            val violation = execution(client.tool(CHECK, options + ("cfgFile" to invalid.absolutePathString())), failed = true)
+            violation.path("exitCode").asInt() shouldBe 12
+            violation.path("stdout").asString() shouldContain "Invariant NeverTwo is violated"
+            Files.list(directory).use { files ->
+                files.noneMatch { it.fileName.toString().startsWith("Finite_TTrace_") }.shouldBeTrue()
+            }
             val probe = mapOf(
                 "fileName" to models.resolve("DepthProbe.tla").absolutePathString(),
                 "cfgFile" to models.resolve("DepthProbe.cfg").absolutePathString()
@@ -277,7 +283,7 @@ class InstalledPackageIT : FunSpec({
             overTrace.has("behavior").shouldBeFalse()
             overTrace.path("behaviorError").asString() shouldContain "2 MiB"
             Files.writeString(file, source.replace("Next == UNCHANGED x", "Next == PrintT(x) /\\ UNCHANGED x"))
-            val overOutput = execution(client.tool(EXPLORE, options), failed = true)
+            val overOutput = execution(client.tool(EXPLORE, options + ("behaviorLength" to 2)), failed = true)
             overOutput.path("exitCode").asInt() shouldBe 0
             overOutput.path("truncated").asBoolean().shouldBeTrue()
             overOutput.has("behavior").shouldBeFalse()
@@ -502,7 +508,9 @@ class InstalledPackageIT : FunSpec({
 
         suspend fun awaitModuleExtraction() {
             eventually(15.seconds) {
-                requestDirectories().any { directory -> Files.exists(directory / "Naturals.tla") }.shouldBeTrue()
+                requestDirectories().any { directory ->
+                    Files.walk(directory, 2).use { paths -> paths.anyMatch { it.fileName.toString() == "Naturals.tla" } }
+                }.shouldBeTrue()
             }
         }
 

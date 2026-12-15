@@ -16,6 +16,7 @@ import path from "node:path";
 import matrix from "../.github/package-matrix.json" with { type: "json" };
 import { prepareTlaLibrary, root, runMaven } from "../scripts/jvm.ts";
 import { readPackageManifest } from "../scripts/manifest.ts";
+import { tlaVersion } from "../scripts/tla-version.ts";
 import { linuxLibc, nativePlatform } from "../src/native-platform.ts";
 
 const npm = process.env.npm_execpath;
@@ -143,6 +144,7 @@ try {
     path.join(nativePackage, "package.json")
   );
   assert.doesNotMatch(JSON.stringify([main, binary]), /"catalog:/u);
+  assert.equal(main.version.split("-")[0], tlaVersion);
   assert.equal(binary.version, main.version);
   assert.deepEqual(
     main.optionalDependencies,

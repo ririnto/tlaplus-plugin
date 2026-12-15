@@ -1,6 +1,6 @@
 {
   "name": "@tlaplus-mcp/tlaplus-mcp",
-  "version": "1.7.4-2026.11.19.1",
+  "version": "1.8.0-2026.11.19.1",
   "private": true,
   "description": "Parse TLA+ specifications, check models with TLC, and read TLA+ modeling guidance.",
   "license": "MIT",

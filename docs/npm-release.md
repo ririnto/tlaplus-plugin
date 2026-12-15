@@ -14,7 +14,7 @@ Confirm both permissions before pushing a tag.
 3. Push that Git tag at the reviewed release commit.
 4. Record the original **Publish package** run ID and confirm its commit matches the tag.
 
-For example, `2026.12.1-1` maps to npm version `1.7.4-2026.12.1.1` for TLA+ tools `1.7.4`.
+For example, `2026.12.1-1` maps to npm version `1.8.0-2026.12.1.1` for TLA+ tools `1.8.0`.
 The seven native builds have read-only permissions.
 A failed, cancelled, skipped or missing build blocks all npm writes.
 Preflight checks each artifact against its successful build in the same run and commit.
@@ -30,7 +30,7 @@ It runs `npm audit signatures` against the extracted package manifests without i
 It checks the signed provenance against the package, digest, repository, tag, commit, workflow and original run.
 Only after all seven pass does it publish the main package under the same tools alias.
 It verifies all eight packages before moving `latest` on the platforms and finally the main package.
-Earlier versions and other tool lines remain available.
+For TLA+ tools `1.8.0`, the workflow updates `tlaplus-1.8.0` and `latest` while preserving `tlaplus-1.7.4`.
 
 After every write, the workflow checks both the npm dist-tags endpoint and the package metadata.
 It retries only reads when a response still shows the exact previous tags or a new publication is still appearing.
