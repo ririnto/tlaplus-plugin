@@ -39,6 +39,8 @@ if length != 2 or .[1] != 200 then error("Expected one successful registry respo
   elif $changed == $holding and ($published.dist | has("attestations") | not) then "pending"
   elif $published.dist.attestations.provenance.predicateType != "https://slsa.dev/provenance/v1"
   then error("Unexpected provenance")
+  elif $published.dist.attestations.url != "https://registry.npmjs.org/-/npm/v1/attestations/\($pkg.name | sub("/"; "%2f"))@\($version)"
+  then error("Unexpected attestation URL")
   elif $before != null and ($tags != $after or $canonical != $after) then "pending"
   elif $tags[$holding] != $version then error("Missing or mismatched holding tag")
-  else $tags end
+  else $published.dist.attestations.url end

@@ -22,6 +22,7 @@ const manifest = releaseManifest(
   readFileSync(path.join(artifacts, "npm-release", "manifest.json"), "utf-8")
 );
 const { version, gitTag, holdingTag, toolsTag, commit, packages } = manifest;
+const delayed = path.join(fixture, "delayed-attestation");
 const ref = `refs/tags/${gitTag}`;
 appendFileSync(
   path.join(fixture, "commands.ndjson"),
@@ -121,6 +122,9 @@ if (cmd === "sleep") {
     registry
   ]);
   const predicateType = "https://slsa.dev/provenance/v1";
+  if (existsSync(delayed)) {
+    throw new Error("E404 attestation not found during signature audit");
+  }
   const dependencies = object(
     object(JSON.parse(readFileSync("package.json", "utf-8"))).dependencies
   );
@@ -230,6 +234,7 @@ if (cmd === "sleep") {
     assert.ok(url !== undefined && url.startsWith(`${registry}/`));
     const pkg = packages.find(
       ({ name }) =>
+        decodeURIComponent(url).endsWith(`/attestations/${name}@${version}`) ||
         decodeURIComponent(url).endsWith(`/${name}/dist-tags`) ||
         decodeURIComponent(url).endsWith(`/${name}/${version}`) ||
         decodeURIComponent(url).endsWith(`/${name}`) ||
@@ -257,7 +262,28 @@ if (cmd === "sleep") {
     const filename = name.slice(name.indexOf("/") + 1);
     const tarballUrl = `${registry}/${name}/-/${filename}-${version}.tgz`;
     const predicateType = "https://slsa.dev/provenance/v1";
-    if (canonical) {
+    const evidence = `${registry}/-/npm/v1/attestations/${name.replace("/", "%2f")}@${version}`;
+    if (url === evidence) {
+      assert.ok(!args.includes("--location") && !args.includes("-L"));
+      if (name === packages.at(-1)?.name && existsSync(delayed)) {
+        unlinkSync(delayed);
+        console.log("Not Found\n404");
+      } else if (
+        name === packages[0].name &&
+        process.env.ATTESTATION_RESPONSE !== undefined
+      ) {
+        console.log(process.env.ATTESTATION_RESPONSE);
+      } else {
+        console.log(
+          JSON.stringify({
+            attestations: [
+              { predicateType, bundle: { dsseEnvelope: { payload: "e30=" } } }
+            ]
+          })
+        );
+        console.log(200);
+      }
+    } else if (canonical) {
       console.log(JSON.stringify(tags));
       console.log(200);
     } else if (decodeURIComponent(url) === `${registry}/${name}/${version}`) {
@@ -301,7 +327,10 @@ if (cmd === "sleep") {
                       process.env.READBACK === "integrity")
                       ? "mismatch"
                       : integrity,
-                  attestations: { provenance: { predicateType } }
+                  attestations: {
+                    url: process.env.ATTESTATION_URL ?? evidence,
+                    provenance: { predicateType }
+                  }
                 }
               }
             })

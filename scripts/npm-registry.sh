@@ -55,12 +55,16 @@ fi
 
 read_registry() {
   set -e
-  local name delay canonical state
-  local get=(curl --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' --write-out '\n%{http_code}')
+  local name delay canonical state response check_attestations=false
+  if [ "$1" = --audit ]; then
+    check_attestations=true
+    shift
+  fi
+  local get=(curl -q --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' --write-out '\n%{http_code}')
   name=$(jq -er '.name | sub("/"; "%2f")' <<<"$1")
   for delay in 0 1 2 4 8 15 30 60 60 60 60; do
     if ((delay)); then
-      echo "Waiting ${delay}s for $name $4 on npm" >&2
+      echo "Waiting ${delay}s for $name ${4:-attestations} on npm" >&2
       sleep "$delay"
     fi
     canonical=$("${get[@]}" "$registry/-/package/$name/dist-tags" |
@@ -77,10 +81,26 @@ read_registry() {
       echo "Cannot confirm that $name@$version is unpublished" >&2
       exit 1
     fi
+    if [ "$check_attestations" = true ] && [ "$state" != missing ]; then
+      response=$("${get[@]}" "$state")
+      if [ "${response##*$'\n'}" = 404 ]; then
+        continue
+      fi
+      if ! jq -s '
+        length == 2 and .[1] == 200 and
+        (.[0].attestations | type == "array" and
+          all(.[] | .predicateType, .bundle.dsseEnvelope.payload; type == "string" and length > 0) and
+          (map(select(.predicateType == "https://slsa.dev/provenance/v1")) | length == 1))
+        | if . then empty else error("Expected HTTP 200 and one provenance bundle") end
+      ' <<<"$response"; then
+        echo "Invalid attestations for $name@$version" >&2
+        exit 1
+      fi
+    fi
     printf '%s\n' "$canonical"
     return
   done
-  echo "Timed out confirming $name@$version under $4. Reconcile npm before retrying." >&2
+  echo "Timed out confirming $name@$version under ${4:-attestations}. Reconcile npm before retrying." >&2
   exit 1
 }
 
@@ -89,7 +109,7 @@ verify_packages() (
   audit=$(mktemp -d)
   trap 'rm -rf -- "$audit"' EXIT
   while IFS= read -r pkg; do
-    state=$(read_registry "$pkg" "$1")
+    state=$(read_registry --audit "$pkg" "$1")
     if [ "$1" = publish ] && jq -e --arg tag "$holding" 'has($tag) | not' <<<"$state" > /dev/null; then
       continue
     fi
