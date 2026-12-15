@@ -21,7 +21,7 @@ assert.ok(artifacts !== undefined && fixture !== undefined);
 const manifest = releaseManifest(
   readFileSync(path.join(artifacts, "npm-release", "manifest.json"), "utf-8")
 );
-const { version, gitTag, holdingTag, toolsTag, commit, packages } = manifest;
+const { version, gitTag, toolsTag, commit, packages } = manifest;
 const delayed = path.join(fixture, "delayed-attestation");
 const ref = `refs/tags/${gitTag}`;
 appendFileSync(
@@ -137,7 +137,7 @@ if (cmd === "sleep") {
     "ec_paramgen_curve:P-256",
     "-nodes",
     "-keyout",
-    "/dev/null",
+    "fixture-key.pem",
     "-outform",
     "DER",
     "-subj",
@@ -255,8 +255,8 @@ if (cmd === "sleep") {
         unlinkSync(previous);
       } else if (process.env.READBACK === "drift") {
         tags[toolsTag] = "1.7.4-2026.9.9.7";
-      } else if (process.env.READBACK === "holding") {
-        tags[holdingTag] = "1.7.4-2026.9.9.8";
+      } else if (process.env.READBACK === "foreign") {
+        tags.foreign = "1.7.4-2026.9.9.8";
       }
     }
     const filename = name.slice(name.indexOf("/") + 1);
@@ -313,7 +313,7 @@ if (cmd === "sleep") {
             ...(process.env.OTHER_RELEASE !== undefined && {
               [process.env.OTHER_RELEASE]: {}
             }),
-            ...(holdingTag in tags && {
+            ...(Object.values(object(state[name])).includes(version) && {
               [version]: {
                 name,
                 version,
@@ -349,7 +349,7 @@ if (cmd === "sleep") {
         "--access",
         "public",
         "--tag",
-        holdingTag,
+        toolsTag,
         "--registry",
         registry,
         "--provenance",
@@ -357,14 +357,17 @@ if (cmd === "sleep") {
         "--fetch-retries=0"
       ]);
       const tags = object(state[pkg.name]);
-      assert.equal(tags[holdingTag], undefined);
+      assert.ok(!Object.values(tags).includes(version));
+      if (process.env.FAIL_PUBLISH === pkg.name) {
+        process.exit(42);
+      }
       if (
-        process.env.READBACK_TAG === holdingTag &&
+        process.env.READBACK_TAG === toolsTag &&
         pkg.name === packages[0].name
       ) {
         writeFileSync(previous, JSON.stringify(tags));
       }
-      tags[holdingTag] = version;
+      tags[toolsTag] = version;
       if (process.env.LOST_RECEIPT === pkg.name) {
         process.exitCode = 42;
       }
@@ -377,9 +380,9 @@ if (cmd === "sleep") {
       ]);
       const pkg = packages.find(({ name }) => args[2] === `${name}@${version}`);
       assert.ok(pkg);
-      assert.ok([toolsTag, "latest"].includes(args[3]));
+      assert.equal(args[3], "latest");
       for (const { name } of packages) {
-        assert.equal(object(state[name])[holdingTag], version);
+        assert.equal(object(state[name])[toolsTag], version);
       }
       if (process.env.FAIL_ALIAS === pkg.name && args[3] === "latest") {
         process.exitCode = 42;

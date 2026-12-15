@@ -7,12 +7,11 @@ manifest=$(jq -ces --slurpfile matrix .github/package-matrix.json --slurpfile pr
   select(length == 1) | .[0]
   | $project[0].name as $main
   | select((.packages | map(.name)) == (($matrix[0].include | map($main + "-" + .platform) | sort) + [$main])
-      and .holdingTag == "staged-\(.version)" and .toolsTag == "tlaplus-\(.version | split("-")[0])"
+      and .toolsTag == "tlaplus-\(.version | split("-")[0])"
       and (.commit | test("^[0-9a-f]{40}$")))
 ')
 version=$(jq -er .version <<<"$manifest")
 tools_tag=$(jq -er .toolsTag <<<"$manifest")
-holding=$(jq -er .holdingTag <<<"$manifest")
 packages=$(jq -ec '.packages[]' <<<"$manifest")
 registry=https://registry.npmjs.org
 
@@ -77,11 +76,17 @@ read_registry() {
     fi
     # A stale package listing alone cannot authorize a publish.
     if [ "$state" = missing ] && ! "${get[@]}" "$registry/$name/$version" |
-      jq -es --arg version "$version" '. == ["version not found: \($version)", 404]' > /dev/null; then
+      jq -s --arg version "$version" '
+        if . == ["version not found: \($version)", 404] then empty else error("Unexpected version response") end
+      '; then
       echo "Cannot confirm that $name@$version is unpublished" >&2
       exit 1
     fi
-    if [ "$check_attestations" = true ] && [ "$state" != missing ]; then
+    if [ "$check_attestations" = true ]; then
+      if [ "$state" = missing ]; then
+        echo missing
+        return
+      fi
       response=$("${get[@]}" "$state")
       if [ "${response##*$'\n'}" = 404 ]; then
         continue
@@ -110,7 +115,7 @@ verify_packages() (
   trap 'rm -rf -- "$audit"' EXIT
   while IFS= read -r pkg; do
     state=$(read_registry --audit "$pkg" "$1")
-    if [ "$1" = publish ] && jq -e --arg tag "$holding" 'has($tag) | not' <<<"$state" > /dev/null; then
+    if [ "$state" = missing ]; then
       continue
     fi
     name=$(jq -er .name <<<"$pkg")
@@ -123,12 +128,12 @@ verify_packages() (
     fi
     # Audit the exact package manifests without installing or running platform code.
     mkdir -p "$audit/node_modules/$name"
-    tar -xOf "$audit/package.tgz" package/package.json > "$audit/node_modules/$name/package.json"
-    jq -cn --arg name "$name" --arg sha512 "$sha512" '{name:$name, sha512:$sha512}' >> "$audit/packages"
-  done <<<"$packages"
+    tar -xOf "$audit/package.tgz" package/package.json >"$audit/node_modules/$name/package.json"
+    jq -cn --arg name "$name" --arg sha512 "$sha512" '{name:$name, sha512:$sha512}' >>"$audit/packages"
+  done <<<"${2:-$packages}"
   if [ -s "$audit/packages" ]; then
     jq -s --arg version "$version" '{dependencies: (map({key:.name, value:$version}) | from_entries)}' \
-      "$audit/packages" > "$audit/package.json"
+      "$audit/packages" >"$audit/package.json"
     signer=$(jq -er '"URI:https://github.com/ririnto/tlaplus-plugin/.github/workflows/publish.yaml@refs/tags/\(.gitTag)"' <<<"$manifest")
     (cd "$audit" && npm audit signatures --json --include-attestations --registry "$registry") |
       jq -ers --slurpfile expected "$audit/packages" --argjson manifest "$manifest" \
@@ -144,25 +149,35 @@ verify_packages() (
   fi
 )
 
+publish_missing() {
+  local pkg state current tarball
+  bash scripts/check-release-tag.sh <<<"$manifest"
+  while IFS= read -r pkg; do
+    state=$(read_registry "$pkg" publish)
+    current=$(jq -r --arg tag "$tools_tag" '.[$tag]' <<<"$state")
+    if [ "$current" != "$version" ]; then
+      tarball=$(jq -er .tarball <<<"$pkg")
+      (
+        cd "$2"
+        npm publish "./$tarball" --access public --tag "$tools_tag" --registry "$registry" \
+          --provenance --ignore-scripts --fetch-retries=0
+      )
+      read_registry "$pkg" current "$state" "$tools_tag"
+    fi
+  done <<<"$1"
+}
+
 if [ "$mode" = check ]; then
   verify_packages exact
   exit
 fi
 if [ "$mode" = publish ]; then
+  children=$(jq -ec '.packages[:-1][]' <<<"$manifest")
+  parent=$(jq -ec '.packages[-1]' <<<"$manifest")
   verify_packages publish
-  bash scripts/check-release-tag.sh <<<"$manifest"
-  while IFS= read -r pkg; do
-    state=$(read_registry "$pkg" publish)
-    if jq -e --arg tag "$holding" 'has($tag) | not' <<<"$state" > /dev/null; then
-      tarball=$(jq -er .tarball <<<"$pkg")
-      (
-        cd "$3"
-        npm publish "./$tarball" --access public --tag "$holding" --registry "$registry" \
-          --provenance --ignore-scripts --fetch-retries=0
-      )
-      read_registry "$pkg" current "$state" "$holding"
-    fi
-  done <<<"$packages"
+  publish_missing "$children" "$3"
+  verify_packages current "$children"
+  publish_missing "$parent" "$3"
 fi
 
 verify_packages current
@@ -173,11 +188,9 @@ bash scripts/check-release-tag.sh <<<"$manifest"
 while IFS= read -r pkg; do
   name=$(jq -er .name <<<"$pkg")
   tags=$(read_registry "$pkg" current)
-  for tag in "$tools_tag" latest; do
-    current=$(jq -r --arg tag "$tag" '.[$tag] // ""' <<<"$tags")
-    if [ "$current" != "$version" ]; then
-      npm dist-tag add "$name@$version" "$tag" --registry "$registry" --fetch-retries=0
-      tags=$(read_registry "$pkg" current "$tags" "$tag")
-    fi
-  done
+  current=$(jq -er .latest <<<"$tags")
+  if [ "$current" != "$version" ]; then
+    npm dist-tag add "$name@$version" latest --registry "$registry" --fetch-retries=0
+    read_registry "$pkg" current "$tags" latest
+  fi
 done <<<"$packages"

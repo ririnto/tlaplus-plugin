@@ -5,7 +5,7 @@ For all eight packages, the [trusted publisher](https://docs.npmjs.com/trusted-p
 Enable both **Allow npm publish** and **Allow npm dist-tag** on each package.
 These are separate permissions.
 The workflow needs no stored npm token.
-OIDC cannot approve a staged submission.
+Confirm both permissions before pushing a tag.
 
 ## Publish a new version
 
@@ -15,15 +15,23 @@ OIDC cannot approve a staged submission.
 4. Record the original **Publish package** run ID and confirm its commit matches the tag.
 
 For example, `2026.12.1-1` maps to npm version `1.7.4-2026.12.1.1` for TLA+ tools `1.7.4`.
-The workflow checks the seven platform tarballs and the Linux x64 GNU build's main tarball against the manifest.
-It publishes missing versions with provenance under `staged-<npm-version>`, platforms first and main last.
-An existing version must match the verified release.
-The workflow never overwrites it.
+The seven native builds have read-only permissions.
+A failed, cancelled, skipped or missing build blocks all npm writes.
+Preflight checks each artifact against its successful build in the same run and commit.
+Each build includes a copy of the main package for testing.
+Preflight compares their package manifests and records digests for the seven platform tarballs and the Linux x64 GNU build's main tarball.
+One Linux publisher downloads the same artifact IDs and verifies the manifest again.
 
-Once all eight holding tags resolve, the workflow downloads every registry tarball and compares its SHA-512 with the original.
+Publication is not atomic across packages.
+Each platform becomes public at its exact version and under its permanent `tlaplus-<tools-version>` alias as soon as npm accepts it.
+The workflow creates no temporary tags.
+It downloads each platform tarball and compares its SHA-512 with the original.
 It runs `npm audit signatures` against the extracted package manifests without installing or running platform code.
 It checks the signed provenance against the package, digest, repository, tag, commit, workflow and original run.
-Only after all eight pass does it move the TLA+ tools dist-tag and `latest` for each platform and finally for the main package.
+Only after all seven pass does it publish the main package under the same tools alias.
+It verifies all eight packages before moving `latest` on the platforms and finally the main package.
+Earlier versions and other tool lines remain available.
+
 After every write, the workflow checks both the npm dist-tags endpoint and the package metadata.
 It retries only reads when a response still shows the exact previous tags or a new publication is still appearing.
 It waits up to five minutes in total between reads, in addition to request time.
@@ -36,14 +44,15 @@ Registry writes are separate operations, so avoid concurrent manual changes.
 A newer or unknown version, mismatched tag, failed read or digest mismatch stops the run.
 Investigate any mismatch before resuming.
 
-- If a tag push stopped during publication or promotion, rerun only its failed job after checking the cause and registry visibility.
+- If a build failed, rerun failed jobs in that run so successful sibling uploads from earlier attempts remain eligible.
+- If publication or promotion stopped, check the cause and registry visibility before rerunning failed jobs.
+- After a lost response, the publisher verifies the exact version, tools alias, tarball bytes and signed provenance before skipping a completed upload.
 - The job rechecks the original artifacts, skips matching publications and leaves completed tag writes in place.
 - If a successful tag push already published the packages but the consumer tags still need updating, use the promotion-only path below.
 
 ### Promote an already published release
 
 Run **Publish package** from the default branch with `release_tag` and the original tag push's `run_id`.
-For a previously staged release, complete all eight approvals first and retain the submission records.
 Use the original run while its artifacts are available.
 
 ```sh
@@ -54,7 +63,7 @@ gh workflow run publish.yaml --repo ririnto/tlaplus-plugin --ref main \
 Only the read-only verification job can read artifacts from another run.
 It checks the source repository, successful push, workflow, tag and commit, verifies each ZIP digest and reconstructs the release manifest from the original tarballs.
 The npm job receives the verified manifest and can only update dist-tags on this path.
-If any package is missing, promotion stops.
+If any package or matching tools alias is missing, promotion stops.
 Keep the original tag push run ID for finalization.
 
 To repeat just the registry and signature checks locally, use the verified manifest from that run with the same Node.js and npm versions.
