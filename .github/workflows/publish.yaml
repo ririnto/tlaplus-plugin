@@ -10,11 +10,11 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Already published release tag
+        description: One-time cleanup for 2026.12.15-1
         type: string
         required: true
       run_id:
-        description: Successful original tag push run ID
+        description: Only successful run 49592775626
         type: string
         required: true
 
@@ -129,15 +129,15 @@ jobs:
         if: github.event_name == 'push'
         shell: bash
         run: bash scripts/npm-release.sh publish "$GITHUB_REF_NAME" packages
-      - name: Promote only the already published release
+      - name: Retire the approved 1.7.4 alias only
         if: github.event_name == 'workflow_dispatch'
-        shell: bash
+        shell: sh
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           MANIFEST: ${{ needs.recover.outputs.manifest }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           RUN_ID: ${{ inputs.run_id }}
-        run: bash scripts/npm-registry.sh promote "$RUN_ID" <<< "$MANIFEST"
+        run: sh .github/scripts/retire-1.7.4.sh
 
   registry-metadata:
     name: Read the published release metadata
