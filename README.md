@@ -139,11 +139,18 @@ Packing, the consumer test, and publishing use the npm CLI.
 
 `npm test` type-checks the project and tests the editor launchers.
 It packs the main and platform packages and tests the installed stdio entry point without Java on the consumer's `PATH`.
-Run `pnpm check` to include type-aware linting, workflow checks, Markdown rules, and the offline release tests.
-Use `pnpm check:test:release` to test release preflight without building a native package.
+
+`pnpm check` runs the default test suites, type checking, type-aware linting, and workflow checks.
+Use `pnpm check:test` for all default suites.
+To run one suite, use `pnpm check:test:<suite>` with `consumer`, `markdown-rules`, `plugin`, `release`, or `workflows`.
+`pnpm check:test:release` tests release preflight offline without a native build.
+
+The consumer suite builds the native package unless you supply both tarballs.
 To test existing tarballs, run `pnpm check:test:consumer <main.tgz> <platform.tgz>`.
 This task starts the consumer test through npm so the isolated installation uses npm's own CLI.
-Run `pnpm check:test:viewer` separately with Playwright Chromium installed.
+
+Run `pnpm test:viewer` separately with Playwright Chromium installed.
+The viewer tests open the source HTML directly and need no native build.
 
 The [build script](scripts/build.ts) fetches upstream dependencies and bundles their licenses.
 The package works offline after installation.
