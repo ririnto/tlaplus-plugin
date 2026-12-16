@@ -193,7 +193,7 @@ try {
     };
     await build({
       ...clientBuild,
-      entryPoints: { server: "src/launcher.mts", cli: "src/cli.ts" },
+      entryPoints: { server: "src/launcher.ts", cli: "src/cli.ts" },
       outdir: dist,
       outExtension: { ".js": ".mjs" }
     });
@@ -208,7 +208,7 @@ try {
     await Promise.all([
       build({
         ...packagedClient,
-        entryPoints: ["src/launcher.mts"],
+        entryPoints: ["src/launcher.ts"],
         outfile: path.join(mainPackage, "dist/server.mjs")
       }),
       build({

@@ -595,9 +595,9 @@ await describe(
       await finishAll(
         (
           [
+            [{ "src/launcher.ts": "export {};" }, ["mcp"]],
             [
               {
-                "src/launcher.mts": "import '@modelcontextprotocol/server';",
                 "package.json": JSON.stringify({
                   ...project,
                   devDependencies: {
