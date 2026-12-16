@@ -1,6 +1,6 @@
 {
   "name": "@tlaplus-plugin/cli",
-  "version": "1.8.0-2026.12.16.3",
+  "version": "1.8.0-2026.12.16.4",
   "description": "Check TLA+ models and run TLC and SANY.",
   "license": "MIT",
   "author": "ririnto",
