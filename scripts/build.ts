@@ -18,8 +18,13 @@ import { build } from "esbuild";
 import manifest from "../package.json" with { type: "json" };
 import { nativePlatform } from "../src/native-platform.ts";
 import { prepareTlaLibrary, root, runMaven } from "./jvm.ts";
-import { runtimeVersion, tlaVersion } from "./tla-version.ts";
+import { tlaVersion } from "./tla-version.ts";
 
+if (manifest.version.split("-")[0] !== tlaVersion) {
+  throw new Error(
+    "The main package must target the selected TLA+ tools version"
+  );
+}
 const localGitVariables = new Set(
   execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf-8" })
     .trim()
@@ -128,7 +133,7 @@ try {
         {
           name: `${manifest.name}-${platform}`,
           ...metadata,
-          version: runtimeVersion,
+          version: tlaVersion,
           description: `Native SANY and TLC engine for ${platform}.`,
           files: [executable, "TLA-LICENSE"],
           ...platformSpec
@@ -205,7 +210,7 @@ try {
           optionalDependencies: Object.fromEntries(
             Object.keys(platforms).map((target) => [
               `${manifest.name}-${target}`,
-              runtimeVersion
+              tlaVersion
             ])
           )
         },

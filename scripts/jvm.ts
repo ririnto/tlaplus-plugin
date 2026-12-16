@@ -4,14 +4,14 @@ import { fileURLToPath } from "node:url";
 
 import { spawnSync } from "cross-spawn";
 
-import { runtimeVersion, tlaVersion } from "./tla-version.ts";
+import { tlaVersion } from "./tla-version.ts";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
 
 export const runMaven = (args: readonly string[]) => {
   const { error, status, signal } = spawnSync(
     "mvn",
-    ["-B", "-ntp", `-Drevision=${runtimeVersion}`, ...args],
+    ["-B", "-ntp", `-Drevision=${tlaVersion}`, ...args],
     {
       cwd: root,
       stdio: "inherit"

@@ -17,7 +17,7 @@ import path from "node:path";
 import matrix from "../.github/package-matrix.json" with { type: "json" };
 import { prepareTlaLibrary, root, runMaven } from "../scripts/jvm.ts";
 import { readPackageManifest } from "../scripts/manifest.ts";
-import { runtimeVersion, tlaVersion } from "../scripts/tla-version.ts";
+import { tlaVersion } from "../scripts/tla-version.ts";
 import { linuxLibc, nativePlatform } from "../src/native-platform.ts";
 
 const npm = process.env.npm_execpath;
@@ -153,13 +153,13 @@ try {
   );
   assert.doesNotMatch(JSON.stringify([main, binary]), /"catalog:/u);
   assert.equal(main.version.split("-")[0], tlaVersion);
-  assert.equal(binary.version, runtimeVersion);
+  assert.equal(binary.version, tlaVersion);
   assert.deepEqual(
     main.optionalDependencies,
     Object.fromEntries(
       matrix.include.map((target) => [
         `${packageName}-${target.platform}`,
-        runtimeVersion
+        tlaVersion
       ])
     )
   );
@@ -199,7 +199,7 @@ try {
     assert.equal(rejected.status, 1);
     assert.ok(
       rejected.stderr.includes(
-        `Expected ${packageName}-${platform}@${runtimeVersion}`
+        `Expected ${packageName}-${platform}@${tlaVersion}`
       ),
       rejected.stderr
     );

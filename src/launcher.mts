@@ -13,7 +13,6 @@ import { fileURLToPath } from "node:url";
 
 import manifest from "../package.json" with { type: "json" };
 import { nativePlatform } from "./native-platform.ts";
-import { runtimeVersion } from "./runtime-version.ts";
 import {
   callTool,
   tools,
@@ -31,6 +30,7 @@ const matches = (values: unknown, value: string) =>
 
 const resolveEngine = () => {
   const platform = nativePlatform();
+  const [runtimeVersion] = manifest.version.split("-");
   const pkg = `${manifest.name}-${platform}`;
   const project: unknown = JSON.parse(
     readFileSync(new URL("../package.json", import.meta.url), "utf-8")

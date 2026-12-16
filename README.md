@@ -157,7 +157,7 @@ Run `npm run pack` from the checkout root to build and save both tarballs.
 The build writes the main package to `npm/main/` and the current platform package to `npm/platform/`.
 Use `npm run build` to rebuild only the MCP server and its resources.
 Use `npm run build:runtime` to compile the engine for the current platform.
-The main package pins all seven platform packages to the exact runtime version in [runtime-version.ts](src/runtime-version.ts).
+The main package pins all seven engines to the TLA+ tools version in [pom.xml](pom.xml).
 The private workspace keeps the development catalog out of both tarballs.
 
 Use `YYYY.M.D-seq` for the plugin version, Git tag, and GitHub release.
@@ -165,7 +165,7 @@ Use a real UTC date with a four-digit year and no leading zeros in any field.
 Start the sequence at `1` each UTC day and increment it for each release that day.
 For example, the first release on January 2, 2026 uses `2026.1.2-1`.
 Pushing that Git tag starts the publish workflow.
-With TLA+ tools `1.8.0`, the corresponding npm version is `1.8.0-2026.1.2.1`.
+With TLA+ tools `1.8.0`, the main package version is `1.8.0-2026.1.2.1` and the engine version is `1.8.0`.
 The MCP server reports the package version in its initialize response.
 The workflow publishes the seven native packages and then the main package using npm trusted publishing.
 It verifies all eight registry tarballs and their provenance before updating consumer dist-tags.

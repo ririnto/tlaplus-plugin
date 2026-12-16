@@ -71,47 +71,46 @@ const request = async (
 };
 
 /** @param deadline Last time to start a registry lookup, in milliseconds. */
-const waitForRelease = async (deadline: number) => {
+const waitForRelease = async (deadline: number): Promise<string> => {
   const remaining = deadline - Date.now();
   assert.ok(
     remaining > 0,
     `Timed out waiting for ${tag} to resolve to ${version}`
   );
-  const visibility = await Promise.all(
-    [packageName, `@tlaplus-mcp/${nativeName}`].map(async (name) => {
-      const response = await fetch(
-        new URL(encodeURIComponent(name), registryUrl),
-        {
-          cache: "no-store",
-          headers: { Accept: "application/vnd.npm.install-v1+json" },
-          signal: AbortSignal.timeout(Math.min(remaining, 7000))
-        }
-      );
-      if (response.status === 404) {
-        return false;
-      }
-      assert.ok(
-        response.ok,
-        `Registry returned HTTP ${response.status} for ${name}`
-      );
-      const metadata = object(await response.json());
-      if (object(metadata["dist-tags"])[tag] !== version) {
-        return false;
-      }
-      const release = object(metadata.versions)[version];
-      return (
-        release !== undefined &&
-        typeof object(object(release).dist).integrity === "string"
-      );
-    })
+  const response = await fetch(
+    new URL(encodeURIComponent(packageName), registryUrl),
+    {
+      cache: "no-store",
+      headers: { Accept: "application/vnd.npm.install-v1+json" },
+      signal: AbortSignal.timeout(Math.min(remaining, 7000))
+    }
   );
-  if (!visibility.every(Boolean)) {
-    await setTimeout(Math.min(10_000, Math.max(0, deadline - Date.now())));
-    await waitForRelease(deadline);
+  assert.ok(
+    response.ok || response.status === 404,
+    `Registry returned HTTP ${response.status} for ${packageName}`
+  );
+  if (response.ok) {
+    const metadata = object(await response.json());
+    const release = object(metadata.versions)[version];
+    if (
+      object(metadata["dist-tags"])[tag] === version &&
+      release !== undefined
+    ) {
+      const parent = object(release);
+      assert.equal(typeof object(parent.dist).integrity, "string");
+      const runtime = object(parent.optionalDependencies)[
+        `@tlaplus-mcp/${nativeName}`
+      ];
+      assert.ok(typeof runtime === "string");
+      assert.equal(runtime, version.split("-")[0]);
+      return runtime;
+    }
   }
+  await setTimeout(Math.min(10_000, Math.max(0, deadline - Date.now())));
+  return await waitForRelease(deadline);
 };
 
-await waitForRelease(Date.now() + 180_000);
+const runtimeVersion = await waitForRelease(Date.now() + 180_000);
 
 const work = await mkdtemp(path.join(tmpdir(), "tlaplus-registry-"));
 const nodeDirectory = path.dirname(process.execPath);
@@ -155,6 +154,7 @@ try {
       npm,
       "install",
       "--prefer-online",
+      "--ignore-scripts",
       "--fetch-retries=0",
       "--no-audit",
       "--no-fund",
@@ -176,7 +176,20 @@ try {
         path.join(scope, name, "package.json"),
         "utf-8"
       );
-      assert.equal(object(JSON.parse(manifest)).version, version, name);
+      const installedPackage = object(JSON.parse(manifest));
+      assert.equal(
+        installedPackage.version,
+        name === nativeName ? runtimeVersion : version,
+        name
+      );
+      if (name !== nativeName) {
+        assert.equal(
+          object(installedPackage.optionalDependencies)[
+            `@tlaplus-mcp/${nativeName}`
+          ],
+          runtimeVersion
+        );
+      }
     })
   );
   const child = spawn(
@@ -236,6 +249,25 @@ try {
         ),
         "utf-8"
       )
+    );
+    const fileName = path.join(work, "Smoke.tla");
+    await writeFile(
+      fileName,
+      "---- MODULE Smoke ----\nEXTENDS Naturals\nInit == 1 + 1 = 2\n====\n"
+    );
+    const parsed = await request(connection, 4, "tools/call", {
+      name: "tlaplus_mcp_sany_parse",
+      arguments: { fileName }
+    });
+    assert.equal(parsed.isError, false, JSON.stringify(parsed));
+    const { text } = object(array(parsed.content)[0]);
+    assert.ok(typeof text === "string");
+    const execution = object(JSON.parse(text));
+    assert.equal(execution.exitCode, 0);
+    assert.equal(execution.failed, false);
+    assert.ok(
+      typeof execution.stdout === "string" &&
+        execution.stdout.includes("Semantic processing of module Smoke")
     );
   } finally {
     child.stdin.end();
