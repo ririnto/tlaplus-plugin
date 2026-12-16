@@ -40,7 +40,7 @@ while IFS=$'\t' read -r name id digest; do
   while IFS= read -r file; do
     case "$name/$file" in
     npm-release/manifest.json) ;;
-    npm-package-*/*.tgz)
+    npm-package-*/*.tgz | npm-build-*/*.tgz)
       if [[ ! $file =~ ^[a-z0-9][a-z0-9.-]*\.tgz$ ]]; then
         echo "Invalid package filename in $name" >&2
         exit 1

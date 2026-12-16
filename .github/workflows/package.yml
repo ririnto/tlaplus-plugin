@@ -96,10 +96,53 @@ jobs:
       - run: pnpm check:test:markdown-rules
       - run: pnpm check:markdownlint-cli2
       - run: pnpm check:typescript-scripts
+  build-client:
+    name: Build client (${{ matrix.client }})
+    needs: platforms
+    if: inputs.release_tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - client: cli
+            directory: cli
+          - client: mcp
+            directory: main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Pack the selected client
+        shell: bash
+        env:
+          CLIENT: ${{ matrix.client }}
+          PACKAGE_DIRECTORY: ${{ matrix.directory }}
+          VERSION: ${{ needs.platforms.outputs.version }}
+        run: |-
+          npm version "$VERSION" --no-git-tag-version
+          node scripts/build.ts "--$CLIENT"
+          if [ "$CLIENT" = mcp ]; then
+            node scripts/mcp-licenses.ts npm/main/dist
+          fi
+          npm pack "./npm/$PACKAGE_DIRECTORY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-build-${{ matrix.client }}
+          path: tlaplus-plugin-${{ matrix.client }}-${{ needs.platforms.outputs.version }}.tgz
+          if-no-files-found: error
+          compression-level: 0
   installed-server:
     name: Check the MCP server with the published engine
-    needs: platforms
-    if: inputs.release_tag != '' || (github.event_name == 'pull_request' && needs.platforms.outputs.native == 'false')
+    needs: [platforms, build-client]
+    if: >-
+      !cancelled() && needs.platforms.result == 'success' && ((inputs.release_tag != '' && needs.build-client.result == 'success') ||
+       (github.event_name == 'pull_request' && needs.platforms.outputs.native == 'false'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -113,21 +156,26 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec run-p check:typecheck check:test:plugin check:ultracite check:workflows check:test:workflows
-      - name: Stamp the release version
+      - name: Download both client tarballs
         if: inputs.release_tag != ''
-        shell: bash
-        run: npm version "${{ needs.platforms.outputs.version }}" --no-git-tag-version
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: npm-build-*
+          path: built
       - name: Install the main package with its exact runtime
+        if: inputs.release_tag == ''
         shell: sh
-        env:
-          TLAPLUS_PACKAGE_OUTPUT: .
         run: JAVA_HOME="$JAVA_HOME_21_X64" npm run test:main
-      - name: Select changed clients
+      - name: Install the release tarballs with their exact runtime
         if: inputs.release_tag != ''
         shell: sh
         env:
           VERSION: ${{ needs.platforms.outputs.version }}
-        run: sh .github/scripts/select-clients.sh "$VERSION"
+        run: |-
+          JAVA_HOME="$JAVA_HOME_21_X64" npm run test:main -- \
+            "built/npm-build-mcp/tlaplus-plugin-mcp-$VERSION.tgz" \
+            "built/npm-build-cli/tlaplus-plugin-cli-$VERSION.tgz"
+          sh .github/scripts/select-clients.sh "$VERSION" built
       - uses: actions/upload-artifact@v7
         if: inputs.release_tag != ''
         with:

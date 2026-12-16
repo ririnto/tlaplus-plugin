@@ -19,10 +19,11 @@ def select_upload($jobs; $name; $job; $prior):
           else . + {attempt: $matches[-1].run_attempt} end)
       | if group_by(.attempt) | any(length != 1) then error("Duplicate upload for \($name)")
         elif $prior then empty
-        elif $history[-1].conclusion != "success" or length == 0
-          or max_by(.id).attempt != $history[-1].run_attempt or max_by(.id).expired != false
+        else max_by(.attempt) as $current
+        | if $history[-1].conclusion != "success"
+          or $current.attempt != $history[-1].run_attempt or $current.expired != false
         then error("Missing current successful upload for \($name)")
-        else max_by(.id) end
+        else $current end end
     end;
 
 [.[] | .jobs[]?] as $jobs
@@ -32,7 +33,10 @@ def select_upload($jobs; $name; $job; $prior):
 | ($phase == "preflight") as $preflight
 | ($ARGS.named.event == "push" or $phase == "recover") as $main
 | (if $main then ["main"] else $platforms end) as $targets
-| ($targets | map("npm-package-" + .) + ["npm-release"]) as $allowed
+| (if $main and ($preflight or any($uploads[]; .name | startswith("npm-build-"))
+                 or any($jobs[]; .name | startswith("Build and check release packages / Build client (")))
+   then ["cli", "mcp"] else [] end) as $clients
+| (($targets | map("npm-package-" + .)) + ($clients | map("npm-build-" + .)) + ["npm-release"]) as $allowed
 | if ($platforms | unique | length) != 7 or ($platforms | length) != 7
     or ($pages | length) == 0 or ($pages | any(.total_count != ($uploads | length)))
     or ($uploads | map(.id) | unique | length) != ($uploads | length)
@@ -44,6 +48,8 @@ def select_upload($jobs; $name; $job; $prior):
 | $uploads
 | [($targets[] as $platform
       | select_upload($jobs; "npm-package-\($platform)"; (if $main then "Build and check release packages / Check the MCP server with the published engine" else "Build and check release packages / Native package (\($platform))" end); false)),
+    ($clients[] as $client
+      | select_upload($jobs; "npm-build-\($client)"; "Build and check release packages / Build client (\($client))"; false)),
     select_upload($jobs; "npm-release"; "Verify release tarballs"; $preflight)]
 | if $preflight then "ids=\(map(.id) | join(","))"
   else .[] | [.name, .id, (.digest | ltrimstr("sha256:"))] | @tsv end

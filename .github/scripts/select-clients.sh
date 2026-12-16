@@ -4,6 +4,7 @@ set -eu
 previous=$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*-[0-9]*' HEAD^)
 node scripts/release-version.ts "$previous"
 version=$1
+archives=$2
 mkdir clients
 
 client_metadata() {
@@ -33,7 +34,7 @@ select_client() {
     unchanged -- pom.xml scripts/build.ts scripts/tla-version.ts tsconfig.json LICENSE "$@"; then
     return
   fi
-  cp "tlaplus-plugin-$client-$version.tgz" clients/
+  cp "$archives/npm-build-$client/tlaplus-plugin-$client-$version.tgz" clients/
 }
 
 select_client cli src/cli.ts src/worker.ts
