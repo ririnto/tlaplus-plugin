@@ -2,18 +2,25 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { Client } from "@modelcontextprotocol/client";
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  CLIENT_INFO_META_KEY,
+  Client,
+  PROTOCOL_VERSION_META_KEY
+} from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const revision = "2026-07-28";
+const identity = { name: "installed-package", version: "1.0.0" };
 
 class ModernTransport extends StdioClientTransport {
   override async send(message: Parameters<StdioClientTransport["send"]>[0]) {
     if ("method" in message && "id" in message) {
-      assert.equal(
-        message.params?._meta?.["io.modelcontextprotocol/protocolVersion"],
-        revision
-      );
+      const meta = message.params?._meta;
+      assert.ok(meta);
+      assert.equal(meta[PROTOCOL_VERSION_META_KEY], revision);
+      assert.deepEqual(meta[CLIENT_INFO_META_KEY], identity);
+      assert.deepEqual(meta[CLIENT_CAPABILITIES_META_KEY], {});
     }
     await super.send(message);
   }
@@ -26,12 +33,10 @@ export const checkMcp = async (
   model: string,
   version: string
 ) => {
-  const client = new Client(
-    { name: "installed-package", version },
-    {
-      versionNegotiation: { mode: { pin: revision } }
-    }
-  );
+  const client = new Client(identity, {
+    capabilities: {},
+    versionNegotiation: { mode: { pin: revision } }
+  });
   const transport = new ModernTransport({
     command: node,
     args: [server],
@@ -45,6 +50,15 @@ export const checkMcp = async (
     assert.equal(client.getServerVersion()?.version, version);
     const { tools } = await client.listTools();
     assert.equal(tools.length, 4);
+    const parsed = await client.callTool({
+      name: "tlaplus_mcp_sany_parse",
+      arguments: { fileName: model }
+    });
+    assert.equal(parsed.isError, false);
+    assert.partialDeepStrictEqual(parsed.structuredContent, {
+      exitCode: 0,
+      failed: false
+    });
     await Promise.all(
       tools.map(async (tool) => {
         assert.deepEqual(tool.inputSchema.required, ["fileName"]);
