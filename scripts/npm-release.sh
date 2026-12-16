@@ -41,9 +41,30 @@ add_tarball() {
     --arg integrity "sha512-$integrity" --arg shasum "$shasum" '{name:$name, tarball:$tarball, integrity:$integrity, shasum:$shasum}')")
 }
 
+runtime_contents() {
+  set -e
+  local member
+  tar -tvf "$1" | awk -v platform="$2" '
+    {
+      name = $NF
+      if (seen[name]++ || name !~ /^package\/(LICENSE|package\.json|dist\/[a-zA-Z0-9_-]+\.mjs)$/) exit 1
+      mode = substr($1, 1, 10)
+      if (name == "package/dist/tlc.mjs" || name == "package/dist/sany.mjs") {
+        if (mode != "-rwxr-xr-x" && !(platform == "win32-x64" && mode == "-rw-r--r--")) exit 1
+        bins++
+      } else if (mode != "-rw-r--r--") exit 1
+      print name
+    }
+    END { if (bins != 2 || !seen["package/dist/runtime.mjs"] || !seen["package/package.json"]) exit 1 }
+  ' | LC_ALL=C sort | while IFS= read -r member; do
+    printf '%s ' "$member"
+    tar -xOf "$1" "$member" | openssl dgst -sha512
+  done
+}
+
 make_manifest() {
   set -e
-  local platform platforms client directory file
+  local platform platforms client directory file reference contents
   local entries=() files=()
   shopt -s dotglob nullglob
   if [ "$group" = main ]; then
@@ -60,12 +81,16 @@ make_manifest() {
   else
     platforms=$(jq -er '.include | map(.platform) | sort | select(length == 7 and unique == .) | .[]' .github/package-matrix.json)
     file="tlaplus-plugin-runtime-$version.tgz"
+    reference=$(runtime_contents "$root/npm-package-linux-x64-gnu/$file" linux-x64-gnu)
     while IFS= read -r platform; do
       directory="npm-package-$platform"
       files=("$root/$directory"/*)
-      if [ "${#files[@]}" -ne 2 ] || [ ! -f "$root/$directory/$file" ] || [ -L "$root/$directory/$file" ] ||
-        ! cmp "$root/npm-package-linux-x64-gnu/$file" "$root/$directory/$file"; then
+      if [ "${#files[@]}" -ne 2 ] || [ ! -f "$root/$directory/$file" ] || [ -L "$root/$directory/$file" ]; then
         fail "Unexpected files or conflicting runtime in $directory"
+      fi
+      contents=$(runtime_contents "$root/$directory/$file" "$platform")
+      if [ "$contents" != "$reference" ]; then
+        fail "Conflicting runtime in $directory"
       fi
       add_tarball "@tlaplus-plugin/runtime.$platform" "$directory/tlaplus-plugin-runtime.$platform-$version.tgz"
     done <<<"$platforms"

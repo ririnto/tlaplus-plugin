@@ -474,6 +474,14 @@ await describe(
             mkdirSync(destination, { recursive: true });
             let metadata;
             if (name === runtime) {
+              mkdirSync(path.join(cwd, "dist"));
+              for (const command of ["tlc", "sany", "runtime"]) {
+                writeFileSync(
+                  path.join(cwd, "dist", `${command}.mjs`),
+                  "export {};\n",
+                  { mode: command === "runtime" ? 0o644 : 0o755 }
+                );
+              }
               metadata = {
                 publishConfig: { access: "public" },
                 exports: "./dist/runtime.mjs",

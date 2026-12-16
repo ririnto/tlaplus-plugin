@@ -60,8 +60,8 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
         ["cursor", `\${CURSOR_PLUGIN_ROOT}`]
       ] as const
     ).flatMap(([editor, pluginRoot]) =>
-      ["npx", "tlaplus-mcp"].map(async (selected) => {
-        await test(`${editor} launches ${selected} from PATH`, async (context) => {
+      [false, true].map(async (legacy) => {
+        await test(`${editor} launches the scoped package ${legacy ? "with" : "without"} a legacy binary on PATH`, async (context) => {
           const { mcpServers: source } = await readManifest(
             path.join(root, `.${editor}-plugin/plugin.json`)
           );
@@ -112,9 +112,7 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
           if (windows) {
             writeFileSync(path.join(cwd, "npx.cmd"), "");
           }
-          for (const name of selected === "npx"
-            ? ["npx"]
-            : ["npx", "tlaplus-mcp"]) {
+          for (const name of legacy ? ["npx", "tlaplus-mcp"] : ["npx"]) {
             writeFileSync(
               path.join(bin, windows ? `${name}.cmd` : name),
               windows
@@ -142,7 +140,7 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
           assert.equal(stderr, "fixture stderr\n");
           assert.equal(
             stdout,
-            `${JSON.stringify(selected === "npx" ? ["npx", "-y", "@tlaplus-plugin/mcp"] : [selected])}\nMCP stdin\n`
+            `${JSON.stringify(["npx", "-y", "@tlaplus-plugin/mcp"])}\nMCP stdin\n`
           );
         });
       })

@@ -80,8 +80,7 @@ The server writes JSON-RPC to stdout and its own diagnostics to stderr.
 
 Claude Code and Cursor run the bundled [`mcp.ts`](mcp.ts) with Node.js 24 or later.
 Codex uses the inline launcher in [`mcp.json`](mcp.json).
-Both launchers run `tlaplus-mcp` with no arguments when it is on `PATH`.
-If `tlaplus-mcp` is absent, they run `npx -y @tlaplus-plugin/mcp`.
+Both launchers run `npx -y @tlaplus-plugin/mcp` even when an older `tlaplus-mcp` executable is on `PATH`.
 
 From the checkout root, run the command for your editor.
 

@@ -29,7 +29,9 @@ A new run stops before building if any engine version already exists.
 For partial publication, rerun only the failed jobs in the original run.
 All seven read-only builds test the MCP server with their local engine and upload the platform tarball and the shared runtime tarball.
 A failed, cancelled, skipped or missing build blocks all npm writes.
-Preflight compares all seven runtime copies and checks each artifact against its successful build in the same run and commit.
+Preflight compares file names and SHA-512 digests across all seven runtime copies and checks each artifact against its successful build in the same run and commit.
+Windows may omit Unix execute bits on `tlc` and `sany`.
+The publisher uses the Linux x64 glibc archive with both execute bits set.
 One Linux publisher downloads the same artifact IDs, verifies the manifest again and publishes the seven platform packages in sequence.
 After verifying those packages, it publishes `@tlaplus-plugin/runtime`.
 
