@@ -47,7 +47,9 @@
     "access": "public"
   },
   "scripts": {
-    "build": "node scripts/build.ts main && node scripts/mcp-licenses.ts",
+    "build": "run-s build:main \"build:mcp-licenses -- {@}\" --",
+    "build:main": "node scripts/build.ts main",
+    "build:mcp-licenses": "node scripts/mcp-licenses.ts",
     "build:runtime": "node scripts/build.ts runtime",
     "check": "run-p check:*",
     "check:markdownlint-cli2": "markdownlint-cli2",
@@ -57,7 +59,7 @@
     "check:test:plugin": "node --test tests/plugin-launch.test.ts",
     "check:test:release": "node --test tests/npm-release.test.ts",
     "check:test:workflows": "node --test tests/workflow-inputs.test.ts",
-    "check:typecheck": "tsc && tsc -p tsconfig.node.json",
+    "check:typecheck": "run-p typecheck:bun \"typecheck:node -- {@}\" --",
     "check:typescript-scripts": "node scripts/check-typescript-scripts.ts",
     "check:ultracite": "ultracite check",
     "check:workflows": "node scripts/check-workflow-inputs.ts",
@@ -72,7 +74,9 @@
     "test:consumer": "node tests/consumer-package.ts",
     "test:main": "node tests/consumer-package.ts --reuse-runtime",
     "test:viewer": "playwright test --workers=2 --fully-parallel --output=target/behavior-viewer tests/behavior-viewer.test.ts",
-    "pack:client": "node scripts/pack.ts"
+    "pack:client": "node scripts/pack.ts",
+    "typecheck:bun": "tsc",
+    "typecheck:node": "tsc -p tsconfig.node.json"
   },
   "dependencies": {
     "@tlaplus-plugin/cli": "workspace:*",
