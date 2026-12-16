@@ -595,9 +595,9 @@ await describe(
       await finishAll(
         (
           [
+            [{ "src/launcher.ts": "export {};" }, ["mcp"]],
             [
               {
-                "src/launcher.mts": "import '@modelcontextprotocol/server';",
                 "package.json": JSON.stringify({
                   ...project,
                   devDependencies: {
@@ -679,15 +679,21 @@ await describe(
           await git("commit", "-m", "Change client inputs");
           const tarball = (client: string) =>
             `tlaplus-plugin-${client}-${version}.tgz`;
-          for (const file of paths) {
+          for (const client of both) {
+            const directory = path.join(cwd, "built", `npm-build-${client}`);
+            mkdirSync(directory, { recursive: true });
             cpSync(
-              path.join(root, "main", file),
-              path.join(cwd, path.basename(file))
+              path.join(root, "main", "npm-package-main", tarball(client)),
+              path.join(directory, tarball(client))
             );
           }
           await run(
             "sh",
-            [path.join(repo, ".github/scripts/select-clients.sh"), version],
+            [
+              path.join(repo, ".github/scripts/select-clients.sh"),
+              version,
+              "built"
+            ],
             options
           );
           assert.deepEqual(
@@ -762,10 +768,28 @@ await describe(
         name: "Build and check release packages / Check the MCP server with the published engine"
       };
       const serverUpload = { ...artifacts[0], name: "npm-package-main" };
-      const server = await gate([serverJob], [serverUpload], 0, "push");
-      assert.equal(server.stdout, "ids=1\n");
+      const clientJobs = ["cli", "mcp"].map((client) => ({
+        ...serverJob,
+        name: `Build and check release packages / Build client (${client})`
+      }));
+      const clientUploads = ["cli", "mcp"].map((client, index) => ({
+        ...artifacts[index + 1],
+        name: `npm-build-${client}`
+      }));
+      const builds = [serverJob, ...clientJobs];
+      const uploads = [serverUpload, ...clientUploads];
+      const server = await gate(builds, uploads, 0, "push");
+      assert.equal(server.stdout, "ids=1,2,3\n");
       await gate(jobs, artifacts, 5, "push");
       await gate([serverJob], [serverUpload]);
+      await gate(builds, uploads.slice(0, -1), 5, "push");
+      await gate(builds.slice(0, -1), uploads, 5, "push");
+      await gate(
+        [...builds.slice(0, -1), { ...clientJobs[1], conclusion: "cancelled" }],
+        uploads,
+        5,
+        "push"
+      );
       const retry = {
         ...jobs[0],
         run_attempt: 2,
@@ -801,17 +825,23 @@ await describe(
         gate(jobs, artifacts, 0),
         gate(retried, replaced, 0)
       ]);
+      const unordered = await gate(
+        retried,
+        [{ ...artifacts[0], id: 99 }, ...replaced],
+        0
+      );
       assert.equal(afterTeardown.stdout, resumed.stdout);
       assert.equal(afterManifest.stdout, initial.stdout);
       assert.equal(initial.stdout, "ids=1,2,3,4,5,6,7\n");
       assert.equal(resumed.stdout, "ids=8,2,3,4,5,6,7\n");
+      assert.equal(unordered.stdout, resumed.stdout);
       await Promise.all(
         [
           gate(jobs.slice(1)),
           gate(jobs, [...artifacts, priorManifest]),
           gate(jobs, [...artifacts, { ...priorManifest, name: "unexpected" }]),
           gate(jobs, [...artifacts, { ...artifacts[0], id: 11 }]),
-          gate(retried, [...replaced, { ...artifacts[0], id: 12 }]),
+          gate(retried, [...replaced, { ...replaced[0], id: 12 }]),
           ...["failure", "cancelled", "skipped"].map(
             async (conclusion) =>
               await gate([...jobs, { ...retry, conclusion }], replaced)
@@ -959,6 +989,57 @@ await describe(
       const { stderr: wrongIdentity } = await invoke("publish", 1);
       assert.ok(wrongIdentity.includes(engines[0]));
       assert.deepEqual(calls("npm", "publish"), []);
+    });
+
+    await test("rejects missing or mismatched client tarballs before any write", async () => {
+      const { artifacts, calls, invoke } = scenario("main");
+      const cliTarball = path.join(artifacts, paths[0]);
+      const bytes = readFileSync(cliTarball);
+      rmSync(cliTarball);
+      const { stderr: missing } = await invoke("publish", 1);
+      assert.match(missing, /Release metadata does not match/u);
+      writeFileSync(cliTarball, readFileSync(path.join(artifacts, paths[1])));
+      const { stderr: identity } = await invoke("publish", 1);
+      assert.ok(identity.includes(cli));
+      writeFileSync(cliTarball, bytes);
+      const cliBuild = path.join(
+        artifacts,
+        "npm-build-cli",
+        path.basename(cliTarball)
+      );
+      const mcpTarball = path.join(artifacts, paths[1]);
+      const mcpBuild = path.join(
+        artifacts,
+        "npm-build-mcp",
+        path.basename(mcpTarball)
+      );
+      for (const [source, target] of [
+        [cliTarball, cliBuild],
+        [mcpTarball, mcpBuild]
+      ]) {
+        mkdirSync(path.dirname(target), { recursive: true });
+        cpSync(source, target);
+      }
+      const prepared = await invoke("prepare");
+      writeFileSync(
+        path.join(artifacts, "npm-release/manifest.json"),
+        prepared.stdout
+      );
+      rmSync(cliBuild);
+      const missingBuild = await invoke("publish", 1);
+      assert.match(
+        missingBuild.stderr,
+        /Expected exactly one cli build tarball/u
+      );
+      cpSync(cliTarball, cliBuild);
+      appendFileSync(cliBuild, Buffer.alloc(1));
+      const { stderr: mismatch } = await invoke("publish", 1);
+      assert.match(mismatch, /Packaged cli tarball differs from its build/u);
+      rmSync(path.dirname(cliBuild), { recursive: true });
+      rmSync(path.dirname(mcpBuild), { recursive: true });
+      const missingBuilds = await invoke("publish", 1);
+      assert.match(missingBuilds.stderr, /Release metadata does not match/u);
+      assert.deepEqual(calls("npm"), []);
     });
 
     await test("requires both macOS packages and rejects unexpected archives before any write", async () => {
@@ -1315,6 +1396,58 @@ await describe(
         })
       );
       await invoke("recover", 1);
+
+      const builds = await Promise.all(
+        ["cli", "mcp"].map(async (client, index) => {
+          const name = `npm-build-${client}`;
+          const directory = path.join(artifacts, name);
+          mkdirSync(directory);
+          cpSync(
+            path.join(artifacts, paths[index]),
+            path.join(directory, path.basename(paths[index]))
+          );
+          return await archive(name, index + 8);
+        })
+      );
+      const verified = await invoke("prepare");
+      writeFileSync(
+        path.join(artifacts, "npm-release/manifest.json"),
+        verified.stdout
+      );
+      const current = [
+        ...archives.filter(({ name }) => name === "npm-package-main"),
+        ...builds,
+        await archive("npm-release", 10)
+      ];
+      writeFileSync(
+        path.join(workspace, "jobs.json"),
+        JSON.stringify({
+          jobs: [
+            ...jobs,
+            ...["cli", "mcp"].map((client) => ({
+              ...jobs[0],
+              name: `Build and check release packages / Build client (${client})`
+            })),
+            { ...preflight, run_attempt: 2 }
+          ]
+        })
+      );
+      writeFileSync(
+        inventory,
+        JSON.stringify({ total_count: current.length, artifacts: current })
+      );
+      const recovered = await invoke("recover");
+      assert.deepEqual(
+        JSON.parse(recovered.stdout),
+        JSON.parse(verified.stdout)
+      );
+      const missing = current.filter(({ name }) => name !== "npm-build-mcp");
+      writeFileSync(
+        inventory,
+        JSON.stringify({ total_count: missing.length, artifacts: missing })
+      );
+      await invoke("recover", 5);
+      assert.deepEqual(calls("npm"), []);
     });
 
     await test("requires a consumer smoke and an unchanged remote tag before creating the GitHub Release", async () => {

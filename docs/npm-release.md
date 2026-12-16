@@ -45,7 +45,8 @@ It checks the signed package identity, digest, repository, branch, commit, workf
 3. Push that Git tag at the reviewed release commit.
 4. Record the original **Publish package** run ID and confirm its commit matches the tag.
 
-The build installs and tests both clients with the published runtime.
+The CLI and MCP builds run in parallel.
+The installation check tests those two tarballs with the published runtime.
 The [client selector](../.github/scripts/select-clients.sh) compares the release commit with the previous tag.
 Check its inputs before tagging. A change to the README alone does not select either client for publication.
 Before publishing the changed client packages, the publisher verifies the runtime and all seven platform tarballs, platform manifests, consumer tags and signatures.
@@ -61,7 +62,8 @@ An unexpected change or timeout stops the run before the next write.
 ## Resume safely
 
 GitHub Actions serializes npm writers in the `npm-release` concurrency group.
-Registry writes are separate operations, so avoid concurrent manual changes.
+One job publishes runtime and client packages and writes dist-tags, including during recovery.
+Each successful registry write persists if a later operation fails, so avoid concurrent manual changes.
 A newer or unknown version, mismatched tag, failed read or digest mismatch stops the run.
 Investigate any mismatch before resuming.
 
