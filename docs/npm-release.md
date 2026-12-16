@@ -1,20 +1,18 @@
 # Publish and recover npm releases
 
-The [publish workflow](../.github/workflows/publish.yaml) uses GitHub Actions OIDC on hosted runners with Node.js 24.24.0 and its bundled npm 11.21.3.
+The [publish workflow](../.github/workflows/publish.yaml) uses GitHub Actions OIDC on hosted runners.
 For all ten `@tlaplus-plugin` packages, the [trusted publisher](https://docs.npmjs.com/trusted-publishers/#managing-dist-tags-with-trusted-publishing) must identify `ririnto/tlaplus-plugin` and `publish.yaml`.
 Enable both **Allow npm publish** and **Allow npm dist-tag** on each package.
-These are separate permissions.
-The workflow needs no stored npm token.
-Confirm both permissions before publishing.
+Keep stored npm tokens out of the workflow.
 
-The initial `1.8.0-0.alpha.20261216.1` packages are placeholders published with `latest` only.
-The first production release assigns the permanent `tlaplus-1.8.0` tag.
+The initial `1.8.0-0.alpha.20261216.1` packages contain no executables.
+If a client resolves that version, check its lockfile and the registry tags before running it.
 Do not publish to the former `@tlaplus-mcp` scope or change its versions or tags.
 
 ## Publish the runtime
 
 Run this step once for a new TLA+ tools version on the reviewed `main` commit.
-For CLI, MCP, viewer or documentation changes, skip to [Publish the client packages](#publish-the-client-packages).
+For a client release using an existing runtime, skip to [Publish the client packages](#publish-the-client-packages).
 If the engine changes after npm has accepted its version, stop and plan a new immutable version before publishing.
 
 ```sh
@@ -42,14 +40,14 @@ It checks the signed package identity, digest, repository, branch, commit, workf
 
 ## Publish the client packages
 
-1. Set `git_tag` to the [plugin version](../README.md#build-a-release) in `YYYY.M.D-seq` format.
-2. Run `node scripts/release-version.ts "$git_tag" --json` to check the UTC date, daily sequence and npm version.
+1. Check the existing tags and choose the [next UTC release sequence](../README.md#build-a-release) for `git_tag`.
+2. Run `node scripts/release-version.ts "$git_tag" --json` to validate the date and inspect the npm version and tools channel.
 3. Push that Git tag at the reviewed release commit.
 4. Record the original **Publish package** run ID and confirm its commit matches the tag.
 
-For example, `2026.12.1-1` maps to npm version `1.8.0-2026.12.1.1` with all seven engines pinned to `1.8.0`.
 The build installs and tests both clients with the published runtime.
-It compares the release commit with the previous release tag and selects clients whose sources or shared build inputs changed.
+The [client selector](../.github/scripts/select-clients.sh) compares the release commit with the previous tag.
+Check its inputs before tagging. A change to the README alone does not select either client for publication.
 Before publishing the changed client packages, the publisher verifies the runtime and all seven platform tarballs, platform manifests, consumer tags and signatures.
 All eight proofs must identify one `publish.yaml` dispatch on `main` at the same commit and run.
 The publisher verifies each changed client tarball and its tag-push provenance before moving `latest`.
@@ -68,7 +66,7 @@ A newer or unknown version, mismatched tag, failed read or digest mismatch stops
 Investigate any mismatch before resuming.
 
 GitHub [allows reruns for 30 days](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
-The native artifacts expire after **three days**.
+Check the [native artifact retention period](../.github/workflows/package.yml) before retrying.
 A failed-only retry needs every reused archive to remain available.
 A fresh manifest does not extend the lifetime of earlier uploads.
 If an archive expires, stop and reconcile published bytes and provenance before planning a new release.
