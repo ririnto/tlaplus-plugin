@@ -6,6 +6,8 @@ on:
       matrix:
         value: ${{ jobs.platforms.outputs.matrix }}
     inputs:
+      runtime_version:
+        type: string
       release_tag:
         type: string
 
@@ -19,12 +21,30 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.value }}
       version: ${{ steps.release.outputs.version }}
+      native: ${{ steps.scope.outputs.native }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Check for native engine changes
+        id: scope
+        if: github.event_name == 'pull_request'
+        shell: sh
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: sh .github/scripts/check-runtime.sh "$BASE" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           package-manager-cache: false
+      - name: Require the requested engine version on main
+        if: github.event_name == 'workflow_dispatch'
+        shell: sh
+        env:
+          RUNTIME_VERSION: ${{ inputs.runtime_version }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag }}
+          RUN_ID: ${{ github.event.inputs.run_id }}
+        run: sh .github/scripts/check-engine-release.sh
       - name: Check the release tag and derive the npm version
         id: release
         if: inputs.release_tag != ''
@@ -76,7 +96,38 @@ jobs:
       - run: pnpm check:test:markdown-rules
       - run: pnpm check:markdownlint-cli2
       - run: pnpm check:typescript-scripts
+  installed-server:
+    name: Check the MCP server with the published engine
+    needs: platforms
+    if: inputs.release_tag != '' || (github.event_name == 'pull_request' && needs.platforms.outputs.native == 'false')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec run-p check:typecheck check:test:plugin check:ultracite check:workflows check:test:workflows
+      - name: Stamp the release version
+        if: inputs.release_tag != ''
+        shell: bash
+        run: npm version "${{ needs.platforms.outputs.version }}" --no-git-tag-version
+      - name: Install the main package with its exact runtime
+        shell: sh
+        env:
+          TLAPLUS_PACKAGE_OUTPUT: .
+        run: JAVA_HOME="$JAVA_HOME_21_X64" npm run test:main
+      - uses: actions/upload-artifact@v7
+        if: inputs.release_tag != ''
+        with:
+          name: npm-package-main
+          path: "*.tgz"
+          if-no-files-found: error
   native-package:
+    if: inputs.runtime_version != '' || needs.platforms.outputs.native == 'true'
     name: Native package (${{ matrix.platform }})
     needs: platforms
     strategy:
@@ -119,10 +170,6 @@ jobs:
           NATIVE_IMAGE: ${{ matrix.native_image || 'bin/native-image' }}
       - run: pnpm install --frozen-lockfile
         if: ${{ !matrix.alpine_container }}
-      - name: Stamp the release version
-        if: inputs.release_tag != ''
-        shell: bash
-        run: npm version "${{ needs.platforms.outputs.version }}" --no-git-tag-version
       - name: Build, pack, and test native packages
         if: ${{ !matrix.alpine_container && !matrix.visual_studio }}
         env:
@@ -206,7 +253,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: npm-package-${{ matrix.platform }}
-          path: "*.tgz"
+          path: tlaplus-mcp-tlaplus-mcp-${{ matrix.platform }}-*.tgz
           if-no-files-found: error
           compression-level: 0
           retention-days: 3

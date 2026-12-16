@@ -18,6 +18,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.ts",
+    "build:runtime": "node scripts/build.ts --runtime",
     "check": "run-p check:*",
     "check:markdownlint-cli2": "markdownlint-cli2",
     "check:test": "run-p check:test:*",
@@ -33,10 +34,13 @@
     "fix": "run-p fix:*",
     "fix:markdownlint-cli2": "markdownlint-cli2 --fix",
     "fix:ultracite": "ultracite fix",
-    "pack": "npm run build && npm pack ./npm/main ./npm/platform",
+    "pack": "run-s --npm-path npm build build:runtime \"pack:tarballs -- ./npm/platform {@}\" --",
+    "pack:main": "run-s --npm-path npm build \"pack:tarballs -- {@}\" --",
+    "pack:tarballs": "npm pack ./npm/main",
     "prepare": "husky",
-    "test": "npm run check:typecheck && npm run check:test:plugin && npm run test:consumer --",
+    "test": "run-s --npm-path npm check:typecheck check:test:plugin \"test:consumer -- {@}\" --",
     "test:consumer": "node tests/consumer-package.ts",
+    "test:main": "npm run test:consumer -- --reuse-runtime",
     "test:viewer": "playwright test --workers=2 --fully-parallel --output=target/behavior-viewer tests/behavior-viewer.test.ts"
   },
   "devDependencies": {

@@ -31,7 +31,9 @@ def select_upload($jobs; $name; $job; $prior):
 | ($matrix[0].include | map(.platform) | sort) as $platforms
 | ($phase == "preflight") as $preflight
 | ($phase == "recover" and ($ARGS.named.workflow | contains("name: npm-stage"))) as $stage
-| ($platforms | map("npm-package-" + .) + ["npm-release"] + (if $stage then ["npm-stage"] else [] end)) as $allowed
+| ($ARGS.named.event == "push" or ($phase == "recover" and ($ARGS.named.workflow | contains("publish_runtime:")))) as $main
+| (if $main then ["main"] else $platforms end) as $targets
+| ($targets | map("npm-package-" + .) + ["npm-release"] + (if $stage then ["npm-stage"] else [] end)) as $allowed
 | if ($platforms | unique | length) != 7 or ($platforms | length) != 7
     or ($pages | length) == 0 or ($pages | any(.total_count != ($uploads | length)))
     or ($uploads | map(.id) | unique | length) != ($uploads | length)
@@ -41,8 +43,8 @@ def select_upload($jobs; $name; $job; $prior):
       or .workflow_run.head_branch != $tag or (.digest | test("^sha256:[0-9a-f]{64}$") | not)))
   then error("Incomplete or unexpected artifact inventory") end
 | $uploads
-| [($platforms[] as $platform
-      | select_upload($jobs; "npm-package-\($platform)"; "Build and check release packages / Native package (\($platform))"; false)),
+| [($targets[] as $platform
+      | select_upload($jobs; "npm-package-\($platform)"; (if $main then "Build and check release packages / Check the MCP server with the published engine" else "Build and check release packages / Native package (\($platform))" end); false)),
     select_upload($jobs; "npm-release"; "Verify release tarballs"; $preflight),
     (if $stage then select_upload($jobs; "npm-stage"; "Submit the verified npm tarballs for approval"; false) else empty end)]
 | if $preflight then "ids=\(map(.id) | join(","))"

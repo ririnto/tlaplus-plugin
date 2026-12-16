@@ -18,12 +18,33 @@ const { ARTIFACTS: artifacts, FIXTURE: fixture } = process.env;
 const registry = "https://registry.npmjs.org";
 const repo = "ririnto/tlaplus-plugin";
 assert.ok(artifacts !== undefined && fixture !== undefined);
+const runtimePath = path.join(artifacts, "runtime.json");
+const engineRequest =
+  existsSync(runtimePath) &&
+  ((cmd === "curl" &&
+    args.some(
+      (arg) =>
+        arg.startsWith(registry) &&
+        decodeURIComponent(arg).includes("@tlaplus-mcp/tlaplus-mcp-")
+    )) ||
+    (cmd === "npm" &&
+      args[0] === "audit" &&
+      Object.keys(
+        object(
+          object(JSON.parse(readFileSync("package.json", "utf-8"))).dependencies
+        )
+      ).length === 7));
 const manifest = releaseManifest(
-  readFileSync(path.join(artifacts, "npm-release", "manifest.json"), "utf-8")
+  readFileSync(
+    engineRequest
+      ? runtimePath
+      : path.join(artifacts, "npm-release", "manifest.json"),
+    "utf-8"
+  )
 );
 const { version, gitTag, toolsTag, commit, packages } = manifest;
 const delayed = path.join(fixture, "delayed-attestation");
-const ref = `refs/tags/${gitTag}`;
+const ref = gitTag === null ? "refs/heads/main" : `refs/tags/${gitTag}`;
 appendFileSync(
   path.join(fixture, "commands.ndjson"),
   `${JSON.stringify([cmd, ...args])}\n`
@@ -186,7 +207,11 @@ if (cmd === "sleep") {
                 path: ".github/workflows/publish.yaml"
               }
             },
-            internalParameters: { github: { event_name: "push" } },
+            internalParameters: {
+              github: {
+                event_name: gitTag === null ? "workflow_dispatch" : "push"
+              }
+            },
             resolvedDependencies: [
               {
                 uri: `git+${repository}@${ref}`,
@@ -310,6 +335,11 @@ if (cmd === "sleep") {
           name,
           "dist-tags": tags,
           versions: {
+            "0.0.0-stage": {
+              name,
+              version: "0.0.0-stage",
+              stub: process.env.INVALID_STUB !== "1"
+            },
             ...Object.fromEntries(
               Object.values(tags).map((value) => [String(value), {}])
             ),

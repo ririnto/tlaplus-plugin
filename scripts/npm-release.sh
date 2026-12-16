@@ -7,15 +7,25 @@ fail() {
 }
 
 if [ "$#" -ne 3 ]; then
-  fail "Usage: bash scripts/npm-release.sh {prepare|publish|release} <git-tag> <artifact-directory>"
+  fail "Usage: bash scripts/npm-release.sh {prepare|publish|release} <git-tag|main> <artifact-directory>"
 fi
 
 mode=$1
 git_tag=$2
 root=$(cd "$3" && pwd -P)
-release=$(node scripts/release-version.ts "$git_tag" --json)
-version=$(jq -er .version <<<"$release")
-tools_tag=$(jq -er .toolsTag <<<"$release")
+if [ "$git_tag" = main ]; then
+  version=$(node scripts/tla-version.ts)
+  tools_tag="tlaplus-$version"
+  group=runtime
+else
+  release=$(node scripts/release-version.ts "$git_tag" --json)
+  version=$(jq -er .version <<<"$release")
+  tools_tag=$(jq -er .toolsTag <<<"$release")
+  group=main
+  if [ ! -d "$root/npm-package-main" ] && [ "$mode" = prepare ]; then
+    group=historical
+  fi
+fi
 commit=$(git rev-parse HEAD)
 main=$(jq -er .name package.json)
 stem=${main#@}
@@ -28,28 +38,23 @@ add_tarball() {
   if [ ! -f "$root/$tarball" ] || [ -L "$root/$tarball" ]; then
     fail "Expected a regular tarball at $root/$tarball"
   fi
+  if [ "$group" != historical ]; then
+    local contents=("$root/${prefix%/*}"/*)
+    if [ "${#contents[@]}" -ne 1 ]; then
+      fail "Unexpected files in ${prefix%/*}"
+    fi
+  fi
   if ! packed=$(tar -xOf "$root/$tarball" package/package.json |
-    jq -ces --arg name "$name" --arg version "$version" --arg main "$main" '
-      select(length == 1) | .[0]
-      | select(.name == $name and .version == $version
-          and .repository.url == "git+https://github.com/ririnto/tlaplus-plugin.git"
-          and .tag == null and .private != true and .scripts == null
-          and .dependencies == null and .peerDependencies == null
-          and (if $name == $main then .publishConfig == {access:"public"}
-              and .os == null and .cpu == null and .libc == null
-            else ($name | ltrimstr($main + "-") | split("-")) as $platform
-              | .os == [$platform[0]] and .cpu == [$platform[1]]
-                and .libc == (if $platform[2] == "gnu" then ["glibc"]
-                  elif $platform[2] == "musl" then ["musl"] else null end)
-                and .optionalDependencies == null and .publishConfig == null end))'); then
+    jq -ces --arg name "$name" --arg version "$version" --arg main "$main" -f scripts/npm-package.jq); then
     fail "Expected $name@$version in $tarball"
   fi
   if [ "$name" = "$main" ]; then
     if ! jq -e --argjson deps "$dependencies" '.optionalDependencies == $deps' <<<"$packed" >>"$check_log"; then
-      fail "Expected all platform dependencies at $version in $tarball"
+      fail "Expected all platform dependencies at $pin in $tarball"
     fi
+  fi
+  if [ "$name" = "$main" ] && [ "$group" = historical ]; then
     local copy target files
-    shopt -s dotglob nullglob
     while IFS= read -r target; do
       copy="npm-package-$target/$stem-$version.tgz"
       files=("$root/npm-package-$target"/*)
@@ -72,19 +77,29 @@ add_tarball() {
 
 make_manifest() {
   set -e
-  local platform platforms dependencies
+  local platform platforms dependencies pin=$version
+  shopt -s dotglob nullglob
+  if [ "$group" = main ]; then
+    pin=${version%%-*}
+  fi
   local entries=()
   platforms=$(jq -er '.include | map(.platform) | sort[]' .github/package-matrix.json)
-  dependencies=$(jq -nc --arg main "$main" --arg version "$version" --arg platforms "$platforms" \
+  dependencies=$(jq -nc --arg main "$main" --arg version "$pin" --arg platforms "$platforms" \
     '$platforms | split("\n") | map({key: ($main + "-" + .), value: $version}) | from_entries')
-  while IFS= read -r platform; do
-    add_tarball "$main-$platform" "npm-package-$platform/$stem-$platform-"
-  done <<<"$platforms"
-  add_tarball "$main" "npm-package-linux-x64-gnu/$stem-"
+  if [ "$group" = main ]; then
+    add_tarball "$main" "npm-package-main/$stem-"
+  else
+    while IFS= read -r platform; do
+      add_tarball "$main-$platform" "npm-package-$platform/$stem-$platform-"
+    done <<<"$platforms"
+    if [ "$group" = historical ]; then
+      add_tarball "$main" "npm-package-linux-x64-gnu/$stem-"
+    fi
+  fi
   printf '%s\n' "${entries[@]}" |
     jq -cs --arg gitTag "$git_tag" --arg version "$version" --arg commit "$commit" \
       --arg toolsTag "$tools_tag" \
-      '{gitTag:$gitTag, version:$version, commit:$commit, toolsTag:$toolsTag, packages:.}'
+      '{gitTag:(if $gitTag == "main" then null else $gitTag end), version:$version, commit:$commit, toolsTag:$toolsTag, packages:.}'
 }
 
 if [ "$mode" = prepare ]; then
@@ -101,7 +116,7 @@ if [ "$mode" = publish ]; then
   bash scripts/npm-registry.sh publish "$GITHUB_RUN_ID" "$root" <<<"$expected"
   exit
 fi
-if [ "$mode" != release ]; then
+if [ "$mode" != release ] || [ "$group" != main ]; then
   fail "Unknown release operation: $mode"
 fi
 

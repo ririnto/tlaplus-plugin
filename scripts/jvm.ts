@@ -4,23 +4,14 @@ import { fileURLToPath } from "node:url";
 
 import { spawnSync } from "cross-spawn";
 
-import { readPackageManifest } from "./manifest.ts";
 import { tlaVersion } from "./tla-version.ts";
 
-/**
- * The repository root used by Maven and packaging commands.
- */
 export const root = fileURLToPath(new URL("../", import.meta.url));
-const { version } = await readPackageManifest(path.join(root, "package.json"));
 
-/**
- * Runs Maven from the repository root with the package version.
- * @param args Maven goals and additional command-line options.
- */
 export const runMaven = (args: readonly string[]) => {
   const { error, status, signal } = spawnSync(
     "mvn",
-    ["-B", "-ntp", `-Drevision=${version}`, ...args],
+    ["-B", "-ntp", `-Drevision=${tlaVersion}`, ...args],
     {
       cwd: root,
       stdio: "inherit"
@@ -34,9 +25,6 @@ export const runMaven = (args: readonly string[]) => {
   }
 };
 
-/**
- * Installs the TLA+ tools JAR into the local Maven repository.
- */
 export const prepareTlaLibrary = async () => {
   const target = path.join(root, "target");
   const jar = path.join(target, `tla2tools-${tlaVersion}.jar`);

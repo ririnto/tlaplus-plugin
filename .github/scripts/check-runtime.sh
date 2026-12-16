@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+if git diff --quiet "$1" HEAD -- pom.xml src/main/kotlin src/main/resources/META-INF \
+  src/native-platform.ts scripts/build.ts scripts/jvm.ts \
+  scripts/tla-version.ts scripts/native-runtime.ts .github/package-matrix.json \
+  .github/scripts/package-alpine.sh .github/scripts/liberica-musl.jq .github/workflows/package.yml
+then
+  echo 'native=false'
+else
+  result=$?
+  if [ "$result" -ne 1 ]; then
+    exit "$result"
+  fi
+  echo 'native=true'
+fi

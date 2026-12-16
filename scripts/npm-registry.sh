@@ -3,10 +3,14 @@ set -euo pipefail
 
 mode=$1
 run_id=${2:-}
-manifest=$(jq -ces --slurpfile matrix .github/package-matrix.json --slurpfile project package.json '
+manifest=$(jq -ces --arg mode "$mode" --slurpfile matrix .github/package-matrix.json --slurpfile project package.json '
   select(length == 1) | .[0]
   | $project[0].name as $main
-  | select((.packages | map(.name)) == (($matrix[0].include | map($main + "-" + .platform) | sort) + [$main])
+  | ($matrix[0].include | map($main + "-" + .platform) | sort) as $engines
+  | (.packages | map(.name)) as $names
+  | select(($engines | unique | length) == 7 and ($engines | length) == 7
+      and (if .gitTag == null then $names == $engines and (.version | contains("-") | not)
+           else $names == [$main] or ($mode != "publish" and $names == ($engines + [$main])) end)
       and .toolsTag == "tlaplus-\(.version | split("-")[0])"
       and (.commit | test("^[0-9a-f]{40}$")))
 ')
@@ -16,7 +20,7 @@ packages=$(jq -ec '.packages[]' <<<"$manifest")
 registry=https://registry.npmjs.org
 
 if [ "$mode" != check ] && [[ ! $run_id =~ ^[1-9][0-9]*$ ]]; then
-  echo "Expected the original tag push run ID" >&2
+  echo "Expected the original publication run ID" >&2
   exit 1
 fi
 if [ "$mode" != check ] && [ "$mode" != verify ]; then
@@ -31,6 +35,14 @@ if [ "$mode" != check ] && [ "$mode" != verify ]; then
     if [ "$GITHUB_RUN_ID" != "$run_id" ] || ! jq -e --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF" \
       '.commit == $sha and "refs/tags/\(.gitTag)" == $ref' <<<"$manifest"; then
       echo "Expected the current tag push" >&2
+      exit 1
+    fi
+    ;;
+  publish:workflow_dispatch)
+    if [ "$GITHUB_REF" != refs/heads/main ] || [ "$GITHUB_RUN_ID" != "$run_id" ] ||
+      [ "$version" != "${RUNTIME_VERSION:-}" ] ||
+      ! jq -e --arg sha "$GITHUB_SHA" '.commit == $sha and .gitTag == null' <<<"$manifest"; then
+      echo "Expected a main dispatch for the requested engine version" >&2
       exit 1
     fi
     ;;
@@ -110,11 +122,19 @@ read_registry() {
 }
 
 verify_packages() (
-  local audit pkg name sha512 state signer certificate
+  local audit pkg name sha512 state signer certificate metadata
   audit=$(mktemp -d)
   trap 'rm -rf -- "$audit"' EXIT
   while IFS= read -r pkg; do
-    state=$(read_registry --audit "$pkg" "$1")
+    if [ "$1" = reuse ]; then
+      name=$(jq -er '.name | sub("/"; "%2f")' <<<"$pkg")
+      metadata=$(curl -q --fail --silent --show-error --max-time 15 "$registry/$name" --write-out '\n%{http_code}')
+      pkg=$(jq -ces --arg version "$version" --argjson pkg "$pkg" '
+        select(length == 2 and .[1] == 200) | .[0].versions[$version].dist
+        | select((.integrity | test("^sha512-[A-Za-z0-9+/]{86}==$")) and (.shasum | test("^[a-f0-9]{40}$")))
+        | $pkg + {integrity, shasum}' <<<"$metadata")
+    fi
+    state=$(read_registry --audit "$pkg" "${1/reuse/exact}")
     if [ "$state" = missing ]; then
       continue
     fi
@@ -122,25 +142,30 @@ verify_packages() (
     curl --fail --silent --show-error --retry 2 --max-time 90 \
       "$registry/$name/-/${name#*/}-$version.tgz" --output "$audit/package.tgz"
     sha512=$(jq -er '.integrity | ltrimstr("sha512-")' <<<"$pkg" | openssl base64 -d -A | od -An -v -tx1 | tr -d ' \n')
-    if ! openssl dgst -sha512 -r "$audit/package.tgz" | cut -d ' ' -f 1 | grep -Fxq "$sha512"; then
+    if ! openssl dgst -sha512 -r "$audit/package.tgz" | cut -d ' ' -f 1 | grep -Fx "$sha512" >"$audit/digest"; then
       echo "Registry tarball digest mismatch for $name@$version" >&2
       exit 1
     fi
     # Audit the exact package manifests without installing or running platform code.
     mkdir -p "$audit/node_modules/$name"
     tar -xOf "$audit/package.tgz" package/package.json >"$audit/node_modules/$name/package.json"
+    if [ "$1" = reuse ]; then
+      jq -es --arg name "$name" --arg version "$version" --arg main "$main" -f scripts/npm-package.jq \
+        "$audit/node_modules/$name/package.json" >"$audit/identity"
+    fi
     jq -cn --arg name "$name" --arg sha512 "$sha512" '{name:$name, sha512:$sha512}' >>"$audit/packages"
-  done <<<"${2:-$packages}"
+  done <<<"$packages"
   if [ -s "$audit/packages" ]; then
     jq -s --arg version "$version" '{dependencies: (map({key:.name, value:$version}) | from_entries)}' \
       "$audit/packages" >"$audit/package.json"
-    signer=$(jq -er '"URI:https://github.com/ririnto/tlaplus-plugin/.github/workflows/publish.yaml@refs/tags/\(.gitTag)"' <<<"$manifest")
+    signer=$(jq -er '"URI:https://github.com/ririnto/tlaplus-plugin/.github/workflows/publish.yaml@" +
+      (if .gitTag == null then "refs/heads/main" else "refs/tags/\(.gitTag)" end)' <<<"$manifest")
     (cd "$audit" && npm audit signatures --json --include-attestations --registry "$registry") |
       jq -ers --slurpfile expected "$audit/packages" --argjson manifest "$manifest" \
         --arg runId "$run_id" -f scripts/npm-provenance.jq |
       while IFS=$'\t' read -r name certificate; do
         if ! printf '%s' "$certificate" | openssl base64 -d -A | openssl x509 -inform DER -noout -ext subjectAltName |
-          sed 's/^[[:space:]]*//' | grep -Fxq "$signer"; then
+          sed 's/^[[:space:]]*//' | grep -Fx "$signer" >"$audit/signer"; then
           echo "Unexpected provenance signer for $name" >&2
           exit 1
         fi
@@ -167,17 +192,26 @@ publish_missing() {
   done <<<"$1"
 }
 
+verify_engines() {
+  local main version=${version%%-*} run_id="" manifest packages
+  main=$(jq -er .name package.json)
+  manifest=$(jq -cn --arg main "$main" --arg version "$version" --arg toolsTag "$tools_tag" \
+    --slurpfile matrix .github/package-matrix.json '
+      {version:$version, toolsTag:$toolsTag, packages:($matrix[0].include | map({name:($main + "-" + .platform)}))}')
+  packages=$(jq -ec '.packages[]' <<<"$manifest")
+  verify_packages reuse
+}
+
+if [ "$(jq -r '.packages | length' <<<"$manifest")" = 1 ]; then
+  verify_engines
+fi
 if [ "$mode" = check ]; then
   verify_packages exact
   exit
 fi
 if [ "$mode" = publish ]; then
-  children=$(jq -ec '.packages[:-1][]' <<<"$manifest")
-  parent=$(jq -ec '.packages[-1]' <<<"$manifest")
   verify_packages publish
-  publish_missing "$children" "$3"
-  verify_packages current "$children"
-  publish_missing "$parent" "$3"
+  publish_missing "$packages" "$3"
 fi
 
 verify_packages current
