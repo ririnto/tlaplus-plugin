@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 
-import { resolveEngine } from "./runtime.ts";
+import { resolveEngine } from "#runtime";
 
 export const launch = (command: "tlc" | "sany") => {
   const worker = spawn(

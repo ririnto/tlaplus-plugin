@@ -610,6 +610,12 @@ await describe(
               ["mcp"]
             ],
             [{ "src/cli.ts": "export {};" }, ["cli"]],
+            [{ "src/worker.ts": "export {};" }, ["cli"]],
+            [
+              { "src/worker.ts": "export {};", "src/tools.ts": "export {};" },
+              both
+            ],
+            [{ "scripts/mcp-licenses.ts": "export {};" }, ["mcp"]],
             [
               {
                 "package.json": JSON.stringify({

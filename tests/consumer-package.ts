@@ -253,7 +253,12 @@ try {
   for (const command of ["parse", "check", "smoke", "explore"]) {
     const args = [cliEntry, command, model, "--json"];
     if (command !== "parse") {
-      args.push("--config", config);
+      args.push(
+        "--config",
+        config,
+        "--java-option=-Xmx256m",
+        "--java-option=-Dtlaplus.consumer=true"
+      );
     }
     if (command === "smoke" || command === "explore") {
       args.push("--depth", "3");
@@ -278,6 +283,33 @@ try {
       assert.match(execution.behavior, /STATE_1/u);
     }
   }
+  for (const [command, options, diagnostic] of [
+    [
+      "parse",
+      ["--java-option=-Xmx256m"],
+      /parse does not accept Java options/u
+    ],
+    [
+      "check",
+      ["--java-option=--tla-arguments"],
+      /--tla-arguments is reserved/u
+    ],
+    [
+      "check",
+      ["--java-option=-not-a-real-jvm-option", "--java-option=-Xmx256m"],
+      /Unrecognized option.*-not-a-real-jvm-option/u
+    ]
+  ] as const) {
+    const result = spawnSync(node, [cliEntry, command, model, ...options], {
+      cwd: consumer,
+      env,
+      encoding: "utf-8",
+      timeout: 120_000
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, diagnostic);
+  }
   const broken = spawnSync(
     node,
     [cliEntry, "parse", path.join(models, "Broken.tla"), "--json"],
@@ -298,28 +330,31 @@ try {
   );
   assert.equal(failedExecution.failed, true);
   const runtimeDist = path.join(consumer, `node_modules/${packageName}/dist`);
-  const sany = spawnSync(node, [path.join(runtimeDist, "sany.mjs"), model], {
-    cwd: consumer,
-    env,
-    encoding: "utf-8",
-    timeout: 120_000
-  });
-  assert.ifError(sany.error);
-  assert.equal(sany.status, 0, sany.stderr);
-  assert.match(sany.stdout, /Semantic processing of module Counter/u);
-  const tlc = spawnSync(
-    node,
-    [path.join(runtimeDist, "tlc.mjs"), "-config", config, model],
-    {
-      cwd: consumer,
-      env,
-      encoding: "utf-8",
-      timeout: 120_000
+  for (const [command, args, output, status] of [
+    [
+      "sany",
+      [model, path.join(models, "DepthProbe.tla")],
+      /Semantic processing of module Counter.*Semantic processing of module DepthProbe/su,
+      0
+    ],
+    ["tlc", ["-config", config, model], /Model checking completed/u, 0],
+    ["tlc", ["--json", model], /unrecognized option: --json/u, 1]
+  ] as const) {
+    for (const entry of [
+      [path.join(runtimeDist, `${command}.mjs`)],
+      [cliEntry, command]
+    ]) {
+      const result = spawnSync(node, [...entry, ...args], {
+        cwd: consumer,
+        env,
+        encoding: "utf-8",
+        timeout: 120_000
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, status, result.stderr);
+      assert.match(result.stdout, output);
     }
-  );
-  assert.ifError(tlc.error);
-  assert.equal(tlc.status, 0, tlc.stderr);
-  assert.match(tlc.stdout, /Model checking completed/u);
+  }
   const api = spawnSync(
     node,
     [
