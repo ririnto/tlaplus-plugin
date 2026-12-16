@@ -33,7 +33,7 @@ export const releaseManifest = (text: string) => {
   const data = object(JSON.parse(text));
   return {
     commit: string(data.commit),
-    gitTag: string(data.gitTag),
+    gitTag: data.gitTag === null ? null : string(data.gitTag),
     toolsTag: string(data.toolsTag),
     version: string(data.version),
     packages: array(data.packages).map((value) => {

@@ -10,3 +10,10 @@ if (version === undefined) {
 export const tlaVersion = version;
 
 export const tlaDistTag = `tlaplus-${tlaVersion}`;
+
+if (import.meta.main) {
+  if (process.argv.length > 2 && process.argv[2] !== tlaVersion) {
+    throw new Error(`Expected TLA+ engine ${tlaVersion}`);
+  }
+  console.log(tlaVersion);
+}

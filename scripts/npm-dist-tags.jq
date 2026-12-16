@@ -1,4 +1,4 @@
-def rank:
+def date_rank:
   (capture("^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)-(?<year>[1-9][0-9]{3})\\.(?<month>[1-9][0-9]?)\\.(?<day>[1-9][0-9]?)\\.(?<sequence>[1-9][0-9]*)$")
    // error("Unrecognized release version"))
   | [(.year | tonumber), ((.month | tonumber) - 1), (.day | tonumber)] as $date
@@ -6,10 +6,23 @@ def rank:
     then $date + [(.sequence | tonumber)]
     else error("Invalid release date") end;
 
+def rank:
+  if $manifest.gitTag != null then date_rank
+  else
+    (split("-")[0] | capture("^(?<major>0|[1-9][0-9]*)\\.(?<minor>0|[1-9][0-9]*)\\.(?<patch>0|[1-9][0-9]*)$") // error("Invalid engine version")
+     | [.major,.minor,.patch] | map(tonumber)) +
+    (if contains("-") then [0] + date_rank else [1] end)
+  end;
+
 if length != 2 or .[1] != 200 then error("Expected one successful registry response") end
 | .[0]
 | $manifest.version as $version
 | ."dist-tags" as $tags
+| if (.versions | type) == "object" and (.versions | has("0.0.0-stage")) then
+    if (.versions["0.0.0-stage"] | .name == $pkg.name and .version == "0.0.0-stage" and .stub == true)
+      and ([$tags[], $canonical[]] | index("0.0.0-stage") == null)
+    then del(.versions["0.0.0-stage"]) else error("Unexpected npm stage stub") end
+  end
 | .versions as $versions
 | $versions[$version] as $published
 | ($version | rank) as $target

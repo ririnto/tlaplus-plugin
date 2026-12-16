@@ -167,8 +167,8 @@ For example, the first release on January 2, 2026 uses `2026.1.2-1`.
 Pushing that Git tag starts the publish workflow.
 With TLA+ tools `1.8.0`, the main package version is `1.8.0-2026.1.2.1` and the engine version is `1.8.0`.
 The MCP server reports the package version in its initialize response.
-The workflow publishes the seven native packages and then the main package using npm trusted publishing.
-It verifies all eight registry tarballs and their provenance before updating consumer dist-tags.
+Use the manual workflow to publish the seven engines when the TLA+ version changes.
+A Git tag publishes only the main package after the workflow verifies the seven pinned engine tarballs and their provenance.
 Follow the [npm release procedure](docs/npm-release.md) to resume a partial run, promote a published version, or create the GitHub Release.
 
 - [AgentSkills](https://github.com/tlaplus/AgentSkills)
