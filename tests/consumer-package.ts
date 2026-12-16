@@ -330,7 +330,19 @@ try {
   );
   assert.equal(failedExecution.failed, true);
   const runtimeDist = path.join(consumer, `node_modules/${packageName}/dist`);
-  for (const [command, args, output, status] of [
+  const help = reuse
+    ? []
+    : ["-help", "-h"].map(
+        (flag) =>
+          [
+            "tlc",
+            [flag],
+            /provides the functionalities of model checking/u,
+            1,
+            ""
+          ] as const
+      );
+  for (const [command, args, output, status, stderr] of [
     [
       "sany",
       [model, path.join(models, "DepthProbe.tla")],
@@ -338,7 +350,8 @@ try {
       0
     ],
     ["tlc", ["-config", config, model], /Model checking completed/u, 0],
-    ["tlc", ["--json", model], /unrecognized option: --json/u, 1]
+    ["tlc", ["--json", model], /unrecognized option: --json/u, 1],
+    ...help
   ] as const) {
     for (const entry of [
       [path.join(runtimeDist, `${command}.mjs`)],
@@ -352,6 +365,9 @@ try {
       });
       assert.ifError(result.error);
       assert.equal(result.status, status, result.stderr);
+      if (stderr !== undefined) {
+        assert.equal(result.stderr, stderr);
+      }
       assert.match(result.stdout, output);
     }
   }

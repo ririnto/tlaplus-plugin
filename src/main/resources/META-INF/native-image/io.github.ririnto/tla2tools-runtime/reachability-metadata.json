@@ -112,6 +112,7 @@
   ],
   "resources": [
     { "glob": "tla2sany/StandardModules/*.tla" },
-    { "glob": "tlc2/value/impl/SubsetValue.tla" }
+    { "glob": "tlc2/value/impl/SubsetValue.tla" },
+    { "bundle": "tlc2.output.messages" }
   ]
 }
