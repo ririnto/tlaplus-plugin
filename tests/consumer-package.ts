@@ -21,6 +21,7 @@ import { prepareTlaLibrary, root, runMaven } from "../scripts/jvm.ts";
 import { readPackageManifest } from "../scripts/manifest.ts";
 import { tlaVersion } from "../scripts/tla-version.ts";
 import { linuxLibc, nativePlatform } from "../src/native-platform.ts";
+import { checkMcp } from "./installed-mcp.ts";
 
 const npm = process.env.npm_execpath;
 if (npm === undefined || npm.length === 0) {
@@ -168,6 +169,18 @@ try {
   await access(path.join(installed, "LICENSE"));
   const dist = path.join(installed, "dist");
   await access(path.join(dist, "TLA-LICENSE"));
+  const notices = await readFile(
+    path.join(dist, "THIRD-PARTY-LICENSES"),
+    "utf-8"
+  );
+  for (const name of [
+    "@modelcontextprotocol/server",
+    "@modelcontextprotocol/core",
+    "@opentelemetry/api",
+    "zod"
+  ]) {
+    assert.ok(notices.includes(name));
+  }
   const knowledge = await readdir(path.join(dist, "knowledgebase"), {
     withFileTypes: true
   });
@@ -226,6 +239,13 @@ try {
   const models = path.join(root, "src/test/resources/models");
   const model = path.join(models, "Counter.tla");
   const config = path.join(models, "Counter.cfg");
+  await checkMcp(
+    node,
+    path.join(dist, "server.mjs"),
+    consumer,
+    model,
+    main.version
+  );
   const cliEntry = path.join(
     consumer,
     "node_modules/@tlaplus-plugin/cli/dist/cli.mjs"

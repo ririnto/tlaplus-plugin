@@ -88,8 +88,7 @@ class InstalledPackageIT : FunSpec({
             val opening = client.tool(VIEWER, emptyMap())
             opening.path("isError").asBoolean().shouldBeFalse()
             opening.path("content").size() shouldBe 0
-            errorText(client.tool(VIEWER, mapOf("fileName" to "/unselected.tla"))) shouldBe
-                "Open the TLC behavior viewer without arguments."
+            errorText(client.tool(VIEWER, mapOf("fileName" to "/unselected.tla"))) shouldContain "fileName"
             val uri = ui.path("resourceUri").asString()
             val resource = client.call("resources/read", mapOf("uri" to uri)).path("contents").single()
             resource.path("uri").asString() shouldBe uri
@@ -99,60 +98,45 @@ class InstalledPackageIT : FunSpec({
         }
     }
 
-    test("the oldest supported MCP version remains available and inbound frames have a byte limit") {
-        withClient(protocolVersion = "2024-10-07") { client, _ ->
-            client.writeRaw("\n{incomplete\n")
-            client.call("ping").isObject.shouldBeTrue()
-            client.expectOversizedFrameToClose()
+    test("legacy clients initialize and list the same tools") {
+        for (version in listOf("2024-10-07", "2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")) {
+            withClient(protocolVersion = version) { client, _ ->
+                assertTlaToolsAdvertised(client.call("tools/list").path("tools"))
+            }
         }
     }
 
-    test("invalid objects receive an error while notifications and malformed JSON stay silent") {
+    test("the stdio transport limits inbound frames by byte count") {
+        withClient(protocolVersion = "2024-10-07") { client, _ ->
+            client.writeRaw("\n{incomplete\n")
+            val characters = 5 * 1024 * 1024
+            client.call("ping", mapOf("padding" to "a".repeat(characters))).isObject.shouldBeTrue()
+            client.expectOversizedFrameToClose("é".repeat(characters))
+        }
+    }
+
+    test("invalid objects, notifications and malformed JSON do not produce replies") {
         withClient { client, _ ->
-            client.writeRaw(
-                """{"jsonrpc":"2.0","method":1,"params":"bar"}""" + "\n" +
-                    """{"jsonrpc":"2.0","id":"after-invalid","method":"ping"}""" + "\n"
-            )
-            client.readFrame() shouldBe
-                json.readTree("""{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}""")
-            client.readFrame() shouldBe json.readTree("""{"jsonrpc":"2.0","id":"after-invalid","result":{}}""")
+            client.writeRaw("""{"jsonrpc":"2.0","method":1,"params":"bar"}""" + "\n")
             client.notify("notifications/cancelled", mapOf("requestId" to "missing"))
             client.writeRaw("{incomplete\n" + """{"jsonrpc":"2.0","id":"after-notification","method":"ping"}""" + "\n")
             client.readFrame() shouldBe json.readTree("""{"jsonrpc":"2.0","id":"after-notification","result":{}}""")
         }
     }
 
-    test("MCP 2025-03-26 groups batch replies and sends nothing for notification-only batches") {
+    test("negotiating 2025-03-26 does not enable obsolete batch dispatch") {
         withClient(protocolVersion = "2025-03-26") { client, _ ->
             val notification = """{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"missing"}}"""
-            client.writeRaw(
-                """[{"jsonrpc":"2.0","id":17,"method":"ping"},""" +
-                    """{"jsonrpc":"2.0","id":"resources","method":"resources/list"},$notification]""" + "\n"
-            )
-            val batch = client.readFrame()
-            batch.isArray.shouldBeTrue()
-            batch.size() shouldBe 2
-            batch.single { it.path("id").isIntegralNumber && it.path("id").asInt() == 17 } shouldBe
-                json.readTree("""{"jsonrpc":"2.0","id":17,"result":{}}""")
-            val resources = batch.single { it.path("id").asString() == "resources" }.path("result").path("resources")
-            resources.values().map { it.path("uri").asString() } shouldContain "tlaplus://knowledge/tlc-config-files.md"
-            client.writeRaw("[$notification]\n" + """{"jsonrpc":"2.0","id":"after-batch","method":"ping"}""" + "\n")
+            val ping = """{"jsonrpc":"2.0","id":17,"method":"ping"}"""
+            val resources = """{"jsonrpc":"2.0","id":"resources","method":"resources/list"}"""
+            client.writeRaw("[$ping,$resources,$notification]\n[$notification]\n[]\n[false,$ping]\n")
+            client.writeRaw("""{"jsonrpc":"2.0","id":"after-batch","method":"ping"}""" + "\n")
             client.readFrame() shouldBe json.readTree("""{"jsonrpc":"2.0","id":"after-batch","result":{}}""")
-        }
-    }
-
-    test("MCP 2025-03-26 reports invalid batch members without dropping a valid request") {
-        withClient(protocolVersion = "2025-03-26") { client, _ ->
-            val invalid = json.readTree("""{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}""")
-            client.writeRaw("[]\n")
-            client.readFrame() shouldBe invalid
-            client.writeRaw("""[false,{"jsonrpc":"2.0","id":19,"method":"ping"}]""" + "\n")
-            val batch = client.readFrame()
-            batch.isArray.shouldBeTrue()
-            batch.size() shouldBe 2
-            batch.single { it.path("id").isNull } shouldBe invalid
-            batch.single { it.path("id").isIntegralNumber && it.path("id").asInt() == 19 } shouldBe
-                json.readTree("""{"jsonrpc":"2.0","id":19,"result":{}}""")
+            client.writeRaw("$resources\n")
+            val frame = client.readFrame()
+            frame.path("id").asString() shouldBe "resources"
+            frame.path("result").path("resources").values().map { it.path("uri").asString() } shouldContain
+                "tlaplus://knowledge/tlc-config-files.md"
         }
     }
 
@@ -191,7 +175,11 @@ class InstalledPackageIT : FunSpec({
             val missing = directory.resolve("Missing.tla").absolutePathString()
             errorText(client.tool(CHECK, options + ("fileName" to missing))) shouldBe
                 "ENOENT: no such file or directory, access '$missing'"
-            errorText(client.tool("tlc_check", options)) shouldBe "MCP error -32602: Tool tlc_check not found"
+            val unknownId = client.startTool("tlc_check", options)
+            val unknown = client.readFrame()
+            unknown.path("id").asString() shouldBe unknownId
+            unknown.path("error").path("code").asInt() shouldBe -32602
+            unknown.path("error").path("message").asString() shouldContain "tlc_check"
             val wrongJvmOption = client.tool(CHECK, options + ("extraJavaOpts" to listOf("-not-a-real-jvm-option")))
             val jvmFailure = execution(wrongJvmOption, failed = true)
             jvmFailure.path("exitCode").asInt() shouldBe 1
@@ -207,24 +195,20 @@ class InstalledPackageIT : FunSpec({
 
     test("tool calls report missing, relative and invalid arguments") {
         withClient { client, directory ->
-            errorText(client.tool(SANY, emptyMap())) shouldBe
-                "MCP error -32602: Input validation error: Invalid arguments for tool $SANY: " +
-                "Invalid input: expected string, received undefined at fileName"
-            errorText(client.tool(SANY, mapOf("fileName" to "Counter.tla"))) shouldBe
-                "MCP error -32602: Input validation error: Invalid arguments for tool $SANY: Must be an absolute path at fileName"
-            errorText(client.tool(CHECK, mapOf("fileName" to "Counter.tla", "extraOpts" to listOf(0, false)))) shouldBe
-                "MCP error -32602: Input validation error: Invalid arguments for tool $CHECK: " +
-                "Must be an absolute path at fileName\nInvalid input: expected string, received number at extraOpts[0]\n" +
-                "Invalid input: expected string, received boolean at extraOpts[1]"
-            errorText(client.tool(EXPLORE, mapOf("fileName" to null, "extraJavaOpts" to "bad", "behaviorLength" to 1.5))) shouldBe
-                "MCP error -32602: Input validation error: Invalid arguments for tool $EXPLORE: " +
-                "Invalid input: expected string, received undefined at fileName\n" +
-                "Invalid input: expected array, received string at extraJavaOpts\n" +
-                "Invalid input: expected int, received number at behaviorLength"
+            errorText(client.tool(SANY, emptyMap())) shouldContain "fileName"
+            errorText(client.tool(SANY, mapOf("fileName" to "Counter.tla"))) shouldContain "fileName"
+            val invalidCheck = errorText(client.tool(CHECK, mapOf("fileName" to "Counter.tla", "extraOpts" to listOf(0, false))))
+            invalidCheck shouldContain "fileName"
+            invalidCheck shouldContain "extraOpts.0"
+            invalidCheck shouldContain "extraOpts.1"
+            val invalidExplore = errorText(client.tool(EXPLORE, mapOf(
+                "fileName" to null, "extraJavaOpts" to "bad", "behaviorLength" to 1.5
+            )))
+            invalidExplore shouldContain "fileName"
+            invalidExplore shouldContain "extraJavaOpts"
+            invalidExplore shouldContain "behaviorLength"
             val missing = directory.resolve("Missing.tla").absolutePathString()
-            errorText(client.tool(EXPLORE, mapOf("fileName" to missing, "behaviorLength" to 0))) shouldBe
-                "MCP error -32602: Input validation error: Invalid arguments for tool $EXPLORE: " +
-                "Too small: expected number to be >0 at behaviorLength"
+            errorText(client.tool(EXPLORE, mapOf("fileName" to missing, "behaviorLength" to 0))) shouldContain "behaviorLength"
             errorText(client.tool(EXPLORE, mapOf("fileName" to missing, "behaviorLength" to 2_147_483_647))) shouldBe
                 "ENOENT: no such file or directory, access '$missing'"
         }
@@ -252,9 +236,7 @@ class InstalledPackageIT : FunSpec({
                 state.findAll(behavior).map { it.groups["number"].shouldNotBeNull().value.toInt() }.toList() shouldBe (1..requested).toList()
                 value.findAll(behavior).map { it.groups["number"].shouldNotBeNull().value.toInt() }.toList() shouldBe List(requested) { it % 3 }
             }
-            errorText(client.tool(EXPLORE, options + ("behaviorLength" to 2_147_483_648L))) shouldBe
-                "MCP error -32602: Input validation error: Invalid arguments for tool $EXPLORE: " +
-                "Too big: expected int to be <=2147483647 at behaviorLength"
+            errorText(client.tool(EXPLORE, options + ("behaviorLength" to 2_147_483_648L))) shouldContain "behaviorLength"
             val failed = execution(client.tool(EXPLORE, options + mapOf(
                 "behaviorLength" to 7, "cfgFile" to invalid.absolutePathString()
             )), failed = true)
@@ -331,9 +313,10 @@ class InstalledPackageIT : FunSpec({
 
     test("closing stdin terminates active TLC and removes its files") {
         withClient { client, _ ->
-            client.startTool(EXPLORE, probe)
+            val id = client.startTool(EXPLORE, probe)
             val worker = client.awaitWorker()
             client.disconnect()
+            client.sawResponse(id).shouldBeFalse()
             worker.isAlive.shouldBeFalse()
             client.requestDirectories().shouldBeEmpty()
         }
@@ -368,7 +351,11 @@ class InstalledPackageIT : FunSpec({
         private fun assertTlaToolsAdvertised(tools: JsonNode) {
             tools.isArray.shouldBeTrue()
             for (name in listOf(SANY, CHECK, SMOKE, EXPLORE)) {
-                val schema = tools.single { tool -> tool.path("name").asString() == name }.path("inputSchema")
+                val tool = tools.single { it.path("name").asString() == name }
+                val output = tool.path("outputSchema")
+                output.path("type").asString() shouldBe "object"
+                output.path("required").values().map(JsonNode::asString).toSet() shouldBe outputFields
+                val schema = tool.path("inputSchema")
                 schema.path("type").asString() shouldBe "object"
                 schema.path("properties").path("fileName").path("type").asString() shouldBe "string"
                 val required = schema.path("required")
@@ -387,6 +374,7 @@ class InstalledPackageIT : FunSpec({
         private fun execution(result: JsonNode, failed: Boolean): JsonNode {
             result.path("isError").asBoolean() shouldBe failed
             val execution = json.readTree(result.textContent())
+            result.path("structuredContent") shouldBe execution
             execution.path("failed").asBoolean() shouldBe failed
             execution.path("signal").isNull.shouldBeTrue()
             return execution
@@ -500,13 +488,7 @@ class InstalledPackageIT : FunSpec({
                     process.inputReader(Charsets.UTF_8).useLines { lines ->
                         lines.forEach { line ->
                             val frame = json.readTree(line)
-                            check(
-                                if (frame.isArray) {
-                                    frame.all { member -> member.path("jsonrpc").asString() == "2.0" }
-                                } else {
-                                    frame.path("jsonrpc").asString() == "2.0"
-                                }
-                            ) { "Non-JSON-RPC stdout line: $line" }
+                            check(frame.path("jsonrpc").asString() == "2.0") { "Non-JSON-RPC stdout line: $line" }
                             events.add(Result.success(frame))
                         }
                     }
@@ -600,14 +582,16 @@ class InstalledPackageIT : FunSpec({
             return id in backlog
         }
 
-        fun expectOversizedFrameToClose() {
+        fun expectOversizedFrameToClose(padding: String) {
             try {
-                send("ping", mapOf("padding" to "é".repeat(5 * 1024 * 1024)))
+                send("ping", mapOf("padding" to padding))
             } catch (_: IOException) {
                 check(!process.isAlive || process.waitFor(15, TimeUnit.SECONDS))
             }
             check(process.waitFor(15, TimeUnit.SECONDS)) { "Server accepted an oversized stdin frame" }
             process.exitValue() shouldBe 0
+            reader.join()
+            events.isEmpty().shouldBeTrue()
         }
 
         fun disconnect() {
@@ -616,6 +600,7 @@ class InstalledPackageIT : FunSpec({
             }
             check(process.waitFor(15, TimeUnit.SECONDS)) { "Server stayed alive after stdin closed. Server diagnostics: ${stderr.readText()}" }
             process.exitValue() shouldBe 0
+            reader.join()
         }
 
         private fun send(method: String, params: Map<String, Any?>): String {

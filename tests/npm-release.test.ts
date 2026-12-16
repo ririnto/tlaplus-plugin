@@ -588,6 +588,116 @@ await describe(
       });
     });
 
+    await test("selects only affected client tarballs from the previous release", async () => {
+      const project = { description: "TLA+", version };
+      const lock = "  esbuild@0.28.2:\n";
+      const both = ["cli", "mcp"];
+      await finishAll(
+        (
+          [
+            [
+              {
+                "src/launcher.mts": "import '@modelcontextprotocol/server';",
+                "package.json": JSON.stringify({
+                  ...project,
+                  devDependencies: {
+                    "@modelcontextprotocol/server": "catalog:"
+                  }
+                }),
+                "pnpm-lock.yaml": `${lock}  '@modelcontextprotocol/server@2.5.0':\n`,
+                "README.md": "New MCP tools"
+              },
+              ["mcp"]
+            ],
+            [{ "src/cli.ts": "export {};" }, ["cli"]],
+            [{ "src/worker.ts": "export {};" }, ["cli"]],
+            [
+              { "src/worker.ts": "export {};", "src/tools.ts": "export {};" },
+              both
+            ],
+            [{ "scripts/mcp-licenses.ts": "export {};" }, ["mcp"]],
+            [
+              {
+                "package.json": JSON.stringify({
+                  ...project,
+                  bin: { "tlaplus-mcp": "dist/new.mjs" }
+                })
+              },
+              ["mcp"]
+            ],
+            [{ "pnpm-lock.yaml": `${lock}  zod@4.4.0:\n` }, ["mcp"]],
+            [{ "README.md": "Documentation" }, []],
+            [{ "scripts/build.ts": "export {};" }, both],
+            [{ "pnpm-lock.yaml": "  esbuild@0.29.0:\n" }, both],
+            [
+              {
+                "package.json": JSON.stringify({
+                  ...project,
+                  description: "New"
+                })
+              },
+              both
+            ]
+          ] as const
+        ).map(async ([changes, selected]) => {
+          const cwd = mkdtempSync(path.join(root, "selection "));
+          const options = { cwd, env: { ...baseEnv, HOME: cwd } };
+          const git = async (...args: string[]) =>
+            await run(
+              "git",
+              [
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                ...args
+              ],
+              options
+            );
+          await git("init");
+          mkdirSync(path.join(cwd, "src"));
+          mkdirSync(path.join(cwd, "scripts"));
+          for (const file of [
+            "pom.xml",
+            "scripts/release-version.ts",
+            "scripts/tla-version.ts"
+          ]) {
+            cpSync(path.join(repo, file), path.join(cwd, file));
+          }
+          writeFileSync(
+            path.join(cwd, "package.json"),
+            JSON.stringify(project)
+          );
+          writeFileSync(path.join(cwd, "pnpm-lock.yaml"), lock);
+          await git("add", ".");
+          await git("commit", "-m", "Initial clients");
+          await git("tag", "2026.9.9-8");
+          for (const [name, contents] of Object.entries(changes)) {
+            writeFileSync(path.join(cwd, name), contents);
+          }
+          await git("add", ".");
+          await git("commit", "-m", "Change client inputs");
+          const tarball = (client: string) =>
+            `tlaplus-plugin-${client}-${version}.tgz`;
+          for (const file of paths) {
+            cpSync(
+              path.join(root, "main", file),
+              path.join(cwd, path.basename(file))
+            );
+          }
+          await run(
+            "sh",
+            [path.join(repo, ".github/scripts/select-clients.sh"), version],
+            options
+          );
+          assert.deepEqual(
+            readdirSync(path.join(cwd, "clients")).toSorted(),
+            selected.map(tarball)
+          );
+        })
+      );
+    });
+
     await test("only successful native builds supply the publisher's immutable artifact IDs", async () => {
       const releaseRun = {
         id: 123,
