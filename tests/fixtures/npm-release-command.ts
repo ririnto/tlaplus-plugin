@@ -25,7 +25,7 @@ const engineRequest =
     args.some(
       (arg) =>
         arg.startsWith(registry) &&
-        decodeURIComponent(arg).includes("@tlaplus-mcp/tlaplus-mcp-")
+        decodeURIComponent(arg).includes("@tlaplus-plugin/runtime")
     )) ||
     (cmd === "npm" &&
       args[0] === "audit" &&
@@ -33,7 +33,7 @@ const engineRequest =
         object(
           object(JSON.parse(readFileSync("package.json", "utf-8"))).dependencies
         )
-      ).length === 7));
+      ).length === 8));
 const manifest = releaseManifest(
   readFileSync(
     engineRequest
@@ -55,14 +55,6 @@ if (cmd === "sleep") {
 } else if (cmd === "git") {
   if (args[0] === "fetch") {
     assert.deepEqual(args, ["fetch", "--no-tags", "--depth=1", "origin", ref]);
-  } else if (args[0] === "show") {
-    assert.deepEqual(args, [
-      "show",
-      `${commit}:.github/workflows/publish.yaml`
-    ]);
-    console.log(
-      process.env.STAGED === "1" ? "name: npm-stage" : "name: npm-release"
-    );
   } else if (args[0] === "ls-remote") {
     assert.deepEqual(args, [
       "ls-remote",
@@ -146,7 +138,7 @@ if (cmd === "sleep") {
     registry
   ]);
   const predicateType = "https://slsa.dev/provenance/v1";
-  if (existsSync(delayed)) {
+  if (!engineRequest && existsSync(delayed)) {
     throw new Error("E404 attestation not found during signature audit");
   }
   const dependencies = object(
@@ -293,7 +285,11 @@ if (cmd === "sleep") {
     const evidence = `${registry}/-/npm/v1/attestations/${name.replace("/", "%2f")}@${version}`;
     if (url === evidence) {
       assert.ok(!args.includes("--location") && !args.includes("-L"));
-      if (name === packages.at(-1)?.name && existsSync(delayed)) {
+      if (
+        !engineRequest &&
+        name === packages.at(-1)?.name &&
+        existsSync(delayed)
+      ) {
         unlinkSync(delayed);
         console.log("Not Found\n404");
       } else if (

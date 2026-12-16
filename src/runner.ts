@@ -5,9 +5,15 @@ import { constants, tmpdir } from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
 
-import type { ToolInput } from "./tools.ts";
+export interface ToolInput {
+  file: string;
+  config?: string;
+  options: string[];
+  javaOptions: string[];
+  depth: number;
+}
 
-type Tool = "sany" | "check" | "smoke" | "explore";
+export type Tool = "sany" | "check" | "smoke" | "explore";
 
 export interface Execution {
   exitCode: number | null;

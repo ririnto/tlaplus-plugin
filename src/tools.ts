@@ -1,14 +1,7 @@
 import nodePath from "node:path";
 
-import { runTool } from "./runner.ts";
-
-export interface ToolInput {
-  file: string;
-  config?: string;
-  options: string[];
-  javaOptions: string[];
-  depth: number;
-}
+import { runTool } from "#runtime";
+import type { ToolInput } from "#runtime";
 
 export const viewerEnabled = process.env.TLAPLUS_BEHAVIOR_VIEWER === "1";
 export const viewerUri = "ui://tlaplus/behavior-viewer";

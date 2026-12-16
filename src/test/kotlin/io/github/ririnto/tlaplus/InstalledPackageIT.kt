@@ -47,7 +47,7 @@ class InstalledPackageIT : FunSpec({
             val article = client.call("resources/read", mapOf("uri" to uri)).path("contents").get(0)
             article.path("uri").asString() shouldBe uri
             article.path("mimeType").asString() shouldBe "text/markdown"
-            val knowledge = consumer.resolve("node_modules/@tlaplus-mcp/tlaplus-mcp/dist/knowledgebase")
+            val knowledge = consumer.resolve("node_modules/@tlaplus-plugin/mcp/dist/knowledgebase")
             article.path("text").asString().shouldNotBeBlank()
             article.path("text").asString() shouldNotContain "\r"
             article.path("text").asString() shouldBe knowledge.resolve("tlc-config-files.md").readText()
@@ -59,7 +59,7 @@ class InstalledPackageIT : FunSpec({
         withTempDirectory { directory ->
             val platform = checkNotNull(System.getProperty("consumer.platform"))
             val engine = Files.copy(
-                consumer / "node_modules/@tlaplus-mcp/tlaplus-mcp-$platform/$nativeName",
+                consumer / "node_modules/@tlaplus-plugin/runtime.$platform/$nativeName",
                 directory / nativeName,
                 StandardCopyOption.COPY_ATTRIBUTES
             )
@@ -350,7 +350,7 @@ class InstalledPackageIT : FunSpec({
         val isWindows: Boolean = System.getProperty("os.name").startsWith("Windows")
         val consumer: Path get() = Path(checkNotNull(System.getProperty("consumer.directory")))
         val node: Path get() = Path(checkNotNull(System.getProperty("consumer.node")))
-        val server: Path get() = consumer / "node_modules/@tlaplus-mcp/tlaplus-mcp/dist/server.mjs"
+        val server: Path get() = consumer / "node_modules/@tlaplus-plugin/mcp/dist/server.mjs"
         val nativeName: String = when (isWindows) {
             true -> "tlaplus-server.exe"
             false -> "tlaplus-server"
@@ -476,7 +476,7 @@ class InstalledPackageIT : FunSpec({
                     node.toString(),
                     Path(checkNotNull(System.getProperty("consumer.npm"))).parent.resolve("npx-cli.js").toString(),
                     "--offline",
-                    "@tlaplus-mcp/tlaplus-mcp"
+                    "@tlaplus-plugin/mcp"
                 )
 
                 Launch.DIRECT -> listOf(node.toString(), server.toString())

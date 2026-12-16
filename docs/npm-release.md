@@ -1,16 +1,20 @@
 # Publish and recover npm releases
 
 The [publish workflow](../.github/workflows/publish.yaml) uses GitHub Actions OIDC on hosted runners with Node.js 24.24.0 and its bundled npm 11.21.3.
-For all eight packages, the [trusted publisher](https://docs.npmjs.com/trusted-publishers/#managing-dist-tags-with-trusted-publishing) must identify `ririnto/tlaplus-plugin` and `publish.yaml`.
+For all ten `@tlaplus-plugin` packages, the [trusted publisher](https://docs.npmjs.com/trusted-publishers/#managing-dist-tags-with-trusted-publishing) must identify `ririnto/tlaplus-plugin` and `publish.yaml`.
 Enable both **Allow npm publish** and **Allow npm dist-tag** on each package.
 These are separate permissions.
 The workflow needs no stored npm token.
 Confirm both permissions before publishing.
 
-## Publish the engines
+The initial `1.8.0-0.alpha.20261216.1` packages are placeholders published with `latest` only.
+The first production release assigns the permanent `tlaplus-1.8.0` tag.
+Do not publish to the former `@tlaplus-mcp` scope or change its versions or tags.
+
+## Publish the runtime
 
 Run this step once for a new TLA+ tools version on the reviewed `main` commit.
-For MCP, viewer or documentation changes, skip to [Publish the main package](#publish-the-main-package).
+For CLI, MCP, viewer or documentation changes, skip to [Publish the client packages](#publish-the-client-packages).
 If the engine changes after npm has accepted its version, stop and plan a new immutable version before publishing.
 
 ```sh
@@ -23,17 +27,18 @@ Omit `publish_runtime` to build and check the archives without writing to npm.
 The workflow checks the version against [pom.xml](../pom.xml) and requires the current tip of `main`.
 A new run stops before building if any engine version already exists.
 For partial publication, rerun only the failed jobs in the original run.
-All seven read-only builds test the MCP server with their local engine and upload only the engine tarball.
+All seven read-only builds test the MCP server with their local engine and upload the platform tarball and the shared runtime tarball.
 A failed, cancelled, skipped or missing build blocks all npm writes.
-Preflight checks each artifact against its successful build in the same run and commit.
-One Linux publisher downloads the same artifact IDs, verifies the manifest again and publishes missing engines in sequence.
+Preflight compares all seven runtime copies and checks each artifact against its successful build in the same run and commit.
+One Linux publisher downloads the same artifact IDs, verifies the manifest again and publishes the seven platform packages in sequence.
+After verifying those packages, it publishes `@tlaplus-plugin/runtime`.
 
 Each engine becomes available at its exact version and permanent tools alias when npm accepts it.
 The workflow creates no temporary tags.
 It compares the downloaded tarballs with the original SHA-512 digests and runs `npm audit signatures` on their extracted manifests.
 It checks the signed package identity, digest, repository, branch, commit, workflow and run before moving `latest`.
 
-## Publish the main package
+## Publish the client packages
 
 1. Set `git_tag` to the [plugin version](../README.md#build-a-release) in `YYYY.M.D-seq` format.
 2. Run `node scripts/release-version.ts "$git_tag" --json` to check the UTC date, daily sequence and npm version.
@@ -41,11 +46,12 @@ It checks the signed package identity, digest, repository, branch, commit, workf
 4. Record the original **Publish package** run ID and confirm its commit matches the tag.
 
 For example, `2026.12.1-1` maps to npm version `1.8.0-2026.12.1.1` with all seven engines pinned to `1.8.0`.
-The build installs and tests the main package with the published engine.
-Before publishing the main package, the publisher verifies the seven registry tarballs, platform manifests, consumer tags and signatures.
-All seven proofs must identify one `publish.yaml` dispatch on `main` at the same commit and run.
-The publisher verifies the main tarball and its tag-push provenance before moving `latest`.
-For TLA+ tools `1.8.0`, both publication paths use `tlaplus-1.8.0` and preserve `tlaplus-1.7.4`.
+The build installs and tests both clients with the published runtime.
+It compares the release commit with the previous release tag and selects clients whose sources or shared build inputs changed.
+Before publishing the changed client packages, the publisher verifies the runtime and all seven platform tarballs, platform manifests, consumer tags and signatures.
+All eight proofs must identify one `publish.yaml` dispatch on `main` at the same commit and run.
+The publisher verifies each changed client tarball and its tag-push provenance before moving `latest`.
+For TLA+ tools `1.8.0`, the production publication paths use `tlaplus-1.8.0`.
 
 After every write, the workflow checks both the npm dist-tags endpoint and the package metadata.
 It retries only reads when a response still shows the exact previous tags or a new publication is still appearing.
@@ -74,7 +80,7 @@ Preflight ignores a manifest from an earlier attempt and uploads a new one.
 - If publication or promotion stopped, check the cause and registry visibility before rerunning failed jobs.
 - After a lost response, the publisher verifies the exact version, tools alias, tarball bytes and signed provenance before skipping a completed upload.
 - The job rechecks the original artifacts, skips matching publications and leaves completed tag writes in place.
-- Use promotion-only recovery only for a successful original run with the main package and all its engines published.
+- Use promotion-only recovery only for a successful original run with the client packages and their runtime published.
 
 ### Promote an already published release
 
@@ -110,6 +116,6 @@ gh run download "$run_id" --repo ririnto/tlaplus-plugin --pattern 'npm-*' --dir 
 bash scripts/npm-release.sh release "$git_tag" "$artifacts"
 ```
 
-The release command verifies the packages and consumer tags, installs the tools dist-tag and exercises the installed MCP server without Java.
-It checks the registry again and confirms the remote Git tag still points at the release commit before creating the GitHub Release with the original main tarball.
+The release command verifies the packages and consumer tags, installs the tools dist-tag and exercises the released clients without Java.
+It checks the registry again and confirms the remote Git tag still points at the release commit before creating the GitHub Release with the selected client tarballs.
 The published release triggers public registry smoke tests across all seven platforms.

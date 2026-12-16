@@ -26,7 +26,9 @@ import { fileURLToPath } from "node:url";
 import { nativePlatform } from "../src/native-platform.ts";
 import { array, object, releaseManifest } from "./fixtures/npm-release-data.ts";
 
-const main = "@tlaplus-mcp/tlaplus-mcp";
+const main = "@tlaplus-plugin/mcp";
+const runtime = "@tlaplus-plugin/runtime";
+const cli = "@tlaplus-plugin/cli";
 const platforms = [
   "darwin-arm64",
   "darwin-x64",
@@ -36,11 +38,14 @@ const platforms = [
   "linux-x64-musl",
   "win32-x64"
 ];
-const names = [...platforms.map((platform) => `${main}-${platform}`), main];
+const names = [cli, main];
 const tag = "2026.9.9-9";
 const version = "1.8.0-2026.9.9.9";
 const engineVersion = "1.8.0";
-const engines = names.slice(0, -1);
+const engines = [
+  ...platforms.map((platform) => `${runtime}.${platform}`),
+  runtime
+];
 const enginePaths: string[] = [];
 const tools = "tlaplus-1.8.0";
 const repo = fileURLToPath(new URL("../", import.meta.url));
@@ -54,8 +59,6 @@ const baseEnv = {
     .join(path.delimiter)
 };
 let root: string;
-let packs: string;
-let source: string;
 let bin: string;
 const paths: string[] = [];
 let manifest: ReturnType<typeof releaseManifest>;
@@ -93,7 +96,7 @@ const run = async (
  * @param args npm arguments.
  * @param [cwd] Source package directory.
  */
-const realNpm = async (args: string[], cwd = source) => {
+const realNpm = async (args: string[], cwd: string) => {
   const { stdout, stderr } = await run(
     "npm",
     [
@@ -211,10 +214,10 @@ const buildJobs = (commit: string) =>
     completed_at: "2026-12-14T22:30:00Z"
   }));
 
-const scenario = (group: "historical" | "runtime" | "main" = "historical") => {
+const scenario = (group: "runtime" | "main" = "main") => {
   const workspace = mkdtempSync(path.join(root, "scenario "));
   const artifacts = path.join(workspace, "release artifacts");
-  cpSync(group === "historical" ? packs : path.join(root, group), artifacts, {
+  cpSync(path.join(root, group), artifacts, {
     recursive: true
   });
   mkdirSync(path.join(workspace, "git-common"));
@@ -254,15 +257,122 @@ const registryState = (
 ): Record<string, Record<string, string>> => {
   const older = "1.8.0-2026.9.9.8";
   return Object.fromEntries(
-    names.map((name) => [
-      name,
-      {
-        latest: older,
-        [tools]: published.includes(name) ? target : older
+    [...names, ...engines].map((name) => {
+      if (
+        engines.includes(name) &&
+        target === version &&
+        published.length > 0
+      ) {
+        return [name, { latest: engineVersion, [tools]: engineVersion }];
       }
-    ])
+      return [
+        name,
+        { latest: older, [tools]: published.includes(name) ? target : older }
+      ];
+    })
   );
 };
+
+await test("only the approved initial alpha can precede a new release", async () => {
+  const alpha = "1.8.0-0.alpha.20261216.1";
+  const name = "@tlaplus-plugin/mcp";
+  await Promise.all(
+    [tag, null].flatMap((gitTag) =>
+      [alpha, "1.8.0-0.alpha.20261216.2"].map(async (initial) => {
+        const tags = { latest: initial };
+        const metadata = {
+          name,
+          "dist-tags": tags,
+          versions: { [initial]: { name, version: initial } }
+        };
+        const { stdout } = await run(
+          "jq",
+          [
+            "-ers",
+            "--argjson",
+            "manifest",
+            JSON.stringify({
+              gitTag,
+              version: gitTag === null ? engineVersion : version,
+              toolsTag: tools
+            }),
+            "--argjson",
+            "pkg",
+            JSON.stringify({ name }),
+            "--argjson",
+            "canonical",
+            JSON.stringify(tags),
+            "--argjson",
+            "before",
+            "null",
+            "--arg",
+            "changed",
+            tools,
+            "--arg",
+            "requirements",
+            "publish",
+            "-f",
+            "scripts/npm-dist-tags.jq"
+          ],
+          { cwd: repo, env: baseEnv },
+          initial === alpha ? 0 : 5,
+          `${JSON.stringify(metadata)}\n200\n`
+        );
+        if (initial === alpha) {
+          assert.equal(stdout, "missing\n");
+        }
+      })
+    )
+  );
+});
+
+await test("validates new package identities and exact runtime pins", async () => {
+  const repository = {
+    url: "git+https://github.com/ririnto/tlaplus-plugin.git"
+  };
+  const cases = [
+    { name: "@tlaplus-plugin/cli", bin: { tlaplus: "dist/cli.mjs" } },
+    { name: "@tlaplus-plugin/mcp", bin: { "tlaplus-mcp": "dist/server.mjs" } }
+  ];
+  await Promise.all(
+    cases.flatMap(({ name, bin: command }) => {
+      const pkg = {
+        name,
+        version,
+        repository,
+        publishConfig: { access: "public" },
+        bin: command,
+        dependencies: { [runtime]: engineVersion }
+      };
+      return [
+        [pkg, 0],
+        [{ ...pkg, dependencies: { [runtime]: "1.8.1" } }, 4],
+        [{ ...pkg, name: "@tlaplus-mcp/tlaplus-mcp" }, 4]
+      ].map(async ([candidate, status]) => {
+        await run(
+          "jq",
+          [
+            "-ces",
+            "--arg",
+            "name",
+            name,
+            "--arg",
+            "version",
+            version,
+            "--slurpfile",
+            "matrix",
+            ".github/package-matrix.json",
+            "-f",
+            "scripts/npm-package.jq"
+          ],
+          { cwd: repo, env: baseEnv },
+          Number(status),
+          JSON.stringify(candidate)
+        );
+      });
+    })
+  );
+});
 
 await test("native package checks require the runner's platform", async () => {
   const file = path.join(repo, "scripts/native-runtime.ts");
@@ -344,39 +454,62 @@ await describe(
     before(async () => {
       root = realpathSync(mkdtempSync(path.join(tmpdir(), "tlaplus-release-")));
       accessSync(shim, constants.X_OK);
-      packs = path.join(root, "packs");
-      source = path.join(root, "source");
       bin = path.join(root, "bin");
-      paths.push(
-        ...(await finishAll(
-          [...platforms, "linux-x64-gnu"].map(async (platform, index) => {
-            const name = names[index];
-            const cwd = name === main ? source : path.join(root, platform);
-            const destination = path.join(packs, `npm-package-${platform}`);
-            mkdirSync(cwd);
+      mkdirSync(bin);
+      for (const command of ["npm", "git", "gh", "env", "curl", "sleep"]) {
+        symlinkSync(shim, path.join(bin, command));
+      }
+      await Array.fromAsync(["runtime", "main"], async (group) => {
+        const directory = path.join(root, group);
+        mkdirSync(path.join(directory, "npm-release"), { recursive: true });
+        const runtimeGroup = group === "runtime";
+        const files = await finishAll(
+          (runtimeGroup ? engines : names).map(async (name, index) => {
+            const platform = runtimeGroup
+              ? (platforms[index] ?? "linux-x64-gnu")
+              : "main";
+            const cwd = path.join(root, name.split("/")[1]);
+            const destination = path.join(directory, `npm-package-${platform}`);
+            mkdirSync(cwd, { recursive: true });
             mkdirSync(destination, { recursive: true });
+            let metadata;
+            if (name === runtime) {
+              metadata = {
+                publishConfig: { access: "public" },
+                exports: "./dist/runtime.mjs",
+                bin: { tlc: "dist/tlc.mjs", sany: "dist/sany.mjs" },
+                optionalDependencies: Object.fromEntries(
+                  engines.slice(0, -1).map((pkg) => [pkg, engineVersion])
+                )
+              };
+            } else if (runtimeGroup) {
+              metadata = {
+                os: [platform.split("-")[0]],
+                cpu: [platform.split("-")[1]],
+                ...(platform.startsWith("linux-") && {
+                  libc: [platform.endsWith("-gnu") ? "glibc" : "musl"]
+                })
+              };
+            } else {
+              metadata = {
+                publishConfig: { access: "public" },
+                bin:
+                  name === main
+                    ? { "tlaplus-mcp": "dist/server.mjs" }
+                    : { tlaplus: "dist/cli.mjs" },
+                dependencies: { [runtime]: engineVersion }
+              };
+            }
             writeFileSync(
               path.join(cwd, "package.json"),
               JSON.stringify({
                 name,
-                version,
+                version: runtimeGroup ? engineVersion : version,
                 repository: {
                   type: "git",
                   url: "git+https://github.com/ririnto/tlaplus-plugin.git"
                 },
-                ...(name !== main && {
-                  os: [platform.split("-")[0]],
-                  cpu: [platform.split("-")[1]],
-                  ...(platform.startsWith("linux-") && {
-                    libc: [platform.endsWith("-gnu") ? "glibc" : "musl"]
-                  })
-                }),
-                ...(name === main && {
-                  publishConfig: { access: "public" },
-                  optionalDependencies: Object.fromEntries(
-                    names.slice(0, -1).map((pkg) => [pkg, version])
-                  )
-                })
+                ...metadata
               })
             );
             const [receipt] = array(
@@ -395,69 +528,25 @@ await describe(
             );
             const { filename } = object(receipt);
             assert.ok(typeof filename === "string");
-            return path.relative(packs, path.join(destination, filename));
+            return path.relative(directory, path.join(destination, filename));
           })
-        ))
-      );
-      const parent = paths.at(-1);
-      assert.ok(parent !== undefined);
-      for (const platform of platforms) {
-        if (platform !== "linux-x64-gnu") {
-          cpSync(
-            path.join(packs, parent),
-            path.join(packs, `npm-package-${platform}`, path.basename(parent))
-          );
-        }
-      }
-      mkdirSync(bin);
-      for (const command of ["npm", "git", "gh", "env", "curl", "sleep"]) {
-        symlinkSync(shim, path.join(bin, command));
-      }
-      mkdirSync(path.join(packs, "npm-release"));
-      const { stdout } = await runRelease(packs, baseEnv, "prepare");
-      manifest = releaseManifest(stdout);
-      writeFileSync(
-        path.join(packs, "npm-release", "manifest.json"),
-        JSON.stringify(manifest)
-      );
-      await Array.fromAsync(["runtime", "main"], async (group) => {
-        const directory = path.join(root, group);
-        mkdirSync(path.join(directory, "npm-release"), { recursive: true });
-        await Array.fromAsync(
-          group === "runtime" ? platforms : ["main"],
-          async (platform) => {
-            const cwd =
-              platform === "main" ? source : path.join(root, platform);
-            const file = path.join(cwd, "package.json");
-            const data = object(JSON.parse(readFileSync(file, "utf-8")));
-            if (platform === "main") {
-              data.optionalDependencies = Object.fromEntries(
-                engines.map((name) => [name, engineVersion])
-              );
-            } else {
-              data.version = engineVersion;
-            }
-            writeFileSync(file, JSON.stringify(data));
-            const dest = path.join(directory, `npm-package-${platform}`);
-            mkdirSync(dest);
-            const stage = path.join(directory, "package");
-            mkdirSync(stage);
-            cpSync(file, path.join(stage, "package.json"));
-            await run(
-              "tar",
-              [
-                "-czf",
-                path.join(
-                  dest,
-                  `${String(data.name).slice(1).replace("/", "-")}-${String(data.version)}.tgz`
-                ),
-                "package/package.json"
-              ],
-              { cwd: directory, env: baseEnv }
-            );
-            rmSync(stage, { recursive: true });
-          }
         );
+        if (runtimeGroup) {
+          const parent = files.at(-1);
+          assert.ok(parent !== undefined);
+          for (const platform of platforms) {
+            if (platform !== "linux-x64-gnu") {
+              cpSync(
+                path.join(directory, parent),
+                path.join(
+                  directory,
+                  `npm-package-${platform}`,
+                  path.basename(parent)
+                )
+              );
+            }
+          }
+        }
         const result = await runRelease(
           directory,
           group === "runtime"
@@ -474,6 +563,8 @@ await describe(
             ...releaseManifest(result.stdout).packages.map((pkg) => pkg.tarball)
           );
         } else {
+          manifest = releaseManifest(result.stdout);
+          paths.push(...files);
           cpSync(
             path.join(root, "runtime", "npm-release", "manifest.json"),
             path.join(directory, "runtime.json")
@@ -629,7 +720,7 @@ await describe(
       );
     });
 
-    await test("checks all seven unclaimed engine versions before building", async () => {
+    await test("checks the runtime and seven unclaimed engine versions before building", async () => {
       const { calls, invoke, setRegistry } = scenario("runtime");
       setRegistry(registryState([]));
       await invoke("engine-check", 1, { RUNTIME_VERSION: "" });
@@ -656,11 +747,11 @@ await describe(
       await invoke("publish");
       assert.deepEqual(
         calls("npm", "publish").map((call) => call[2]),
-        [`./npm-package-main/${path.basename(paths[names.length - 1])}`]
+        paths.map((file) => `./${file}`)
       );
       assert.deepEqual(
         calls("npm", "dist-tag", "add").map((call) => call.slice(3, 5)),
-        [[`${main}@${version}`, "latest"]]
+        names.map((name) => [`${name}@${version}`, "latest"])
       );
     });
 
@@ -680,12 +771,12 @@ await describe(
       assert.equal(
         calls("curl").filter((call) =>
           call.includes(
-            `https://registry.npmjs.org/-/npm/v1/attestations/@tlaplus-mcp%2ftlaplus-mcp@${version}`
+            `https://registry.npmjs.org/-/npm/v1/attestations/@tlaplus-plugin%2fmcp@${version}`
           )
         ).length,
         2
       );
-      assert.equal(calls("npm", "audit").length, 1);
+      assert.equal(calls("npm", "audit").length, 2);
       assert.deepEqual(calls("npm", "publish"), []);
       assert.equal(calls("npm", "dist-tag").length, names.length);
     });
@@ -739,7 +830,7 @@ await describe(
       const original = readFileSync(first);
       rmSync(first);
       const { stderr: missing } = await invoke("publish", 1);
-      assert.ok(missing.includes(enginePaths[0]));
+      assert.match(missing, /Unexpected files|Expected a regular tarball/u);
       writeFileSync(first, original);
       const duplicate = first.replace(engineVersion, "1.0.0");
       writeFileSync(duplicate, original);
@@ -748,7 +839,7 @@ await describe(
       rmSync(duplicate);
       writeFileSync(first, readFileSync(path.join(artifacts, enginePaths[1])));
       const { stderr: wrongIdentity } = await invoke("publish", 1);
-      assert.ok(wrongIdentity.includes(names[0]));
+      assert.ok(wrongIdentity.includes(engines[0]));
       assert.deepEqual(calls("npm", "publish"), []);
     });
 
@@ -782,7 +873,7 @@ await describe(
     await test("retries a failed macOS upload without replacing the successful sibling", async () => {
       const { calls, invoke, setRegistry } = scenario("runtime");
       setRegistry(registryState([]));
-      await invoke("publish", 42, { FAIL_PUBLISH: names[1] });
+      await invoke("publish", 42, { FAIL_PUBLISH: engines[1] });
       assert.deepEqual(
         calls("npm", "publish").map((call) => call[2]),
         enginePaths.slice(0, 2).map((file) => `./${file}`)
@@ -805,7 +896,7 @@ await describe(
       await invoke("publish", 42, { BAD_SIGNATURE: "1" });
       assert.deepEqual(
         calls("npm", "publish").map((call) => call[2]),
-        enginePaths.map((file) => `./${file}`)
+        enginePaths.slice(0, -1).map((file) => `./${file}`)
       );
       assert.deepEqual(calls("npm", "dist-tag"), []);
     });
@@ -813,9 +904,9 @@ await describe(
     await test("resumes after a lost response without republishing or repeating a completed alias", async () => {
       const { calls, invoke, setRegistry } = scenario("runtime");
       setRegistry(registryState(engines.slice(0, 2), engineVersion));
-      await invoke("publish", 42, { LOST_RECEIPT: names[2] });
+      await invoke("publish", 42, { LOST_RECEIPT: engines[2] });
       assert.deepEqual(calls("npm", "dist-tag"), []);
-      await invoke("publish", 42, { FAIL_ALIAS: names[0] });
+      await invoke("publish", 42, { FAIL_ALIAS: engines[0] });
       await invoke("publish");
       assert.deepEqual(
         calls("npm", "publish").map((call) => call[2]),
@@ -826,7 +917,7 @@ await describe(
           "npm",
           "dist-tag",
           "add",
-          `${names[0]}@${engineVersion}`,
+          `${engines[0]}@${engineVersion}`,
           "latest"
         ).length,
         2
@@ -845,7 +936,7 @@ await describe(
         await test(`rechecks stale ${api} after writing ${alias} without repeating a write`, async () => {
           const publish = alias === tools;
           const { calls, invoke, setRegistry } = scenario(
-            publish ? "runtime" : "historical"
+            publish ? "runtime" : "main"
           );
           const state = registryState(publish ? [] : names);
           for (const name of publish ? [] : names.slice(1)) {
@@ -886,7 +977,7 @@ await describe(
         await test(`stops on ${api} ${problem} after writing ${alias}`, async () => {
           const publish = alias === tools;
           const { calls, invoke, setRegistry } = scenario(
-            publish ? "runtime" : "historical"
+            publish ? "runtime" : "main"
           );
           setRegistry(registryState(publish ? [] : names));
           const { stderr } = await invoke(
@@ -1030,10 +1121,17 @@ await describe(
       };
       const archives = await Promise.all(
         readdirSync(artifacts, { withFileTypes: true })
-          .filter((file) => file.isDirectory())
+          .filter((file) =>
+            ["npm-package-main", "npm-release"].includes(file.name)
+          )
           .map(async ({ name }, index) => await archive(name, index + 2))
       );
-      const jobs = buildJobs(manifest.commit);
+      const jobs = [
+        {
+          ...buildJobs(manifest.commit)[0],
+          name: "Build and check release packages / Check the MCP server with the published engine"
+        }
+      ];
       const preflight = { ...jobs[0], name: "Verify release tarballs" };
       writeFileSync(
         path.join(workspace, "jobs.json"),
@@ -1046,11 +1144,7 @@ await describe(
               completed_at: "2026-12-14T21:30:00Z",
               conclusion: "failure"
             },
-            { ...preflight, run_attempt: 2 },
-            {
-              ...jobs[0],
-              name: "Submit the verified npm tarballs for approval"
-            }
+            { ...preflight, run_attempt: 2 }
           ]
         })
       );
@@ -1092,57 +1186,24 @@ await describe(
       );
       const { stdout } = await invoke("recover");
       assert.deepEqual(JSON.parse(stdout), manifest);
-      const staged = { STAGED: "1" };
-      const missing = await invoke("recover", 5, staged);
-      assert.equal(missing.stdout, "");
-      const receipts = path.join(artifacts, "npm-stage");
-      mkdirSync(receipts);
-      /** @param count Confirmed submissions in the original run. */
-      const recoverStaged = async (count: number) => {
-        writeFileSync(
-          path.join(receipts, "submissions.ndjson"),
-          manifest.packages
-            .slice(0, count)
-            .map((pkg) =>
-              JSON.stringify({
-                ...pkg,
-                version,
-                state: "submitted",
-                stageId: pkg.name
-              })
-            )
-            .join("\n")
-        );
-        writeFileSync(
-          inventory,
-          JSON.stringify({
-            total_count: archives.length + 1,
-            artifacts: [
-              ...archives,
-              await archive("npm-stage", archives.length + 2)
-            ]
-          })
-        );
-        const recovered = await invoke(
-          "recover",
-          count === names.length ? 0 : 1,
-          staged
-        );
-        return recovered.stdout;
-      };
-      assert.equal(await recoverStaged(7), "");
-      assert.equal(await recoverStaged(8), stdout);
-      appendFileSync(path.join(workspace, "2.zip"), "changed");
-      const invalid = await invoke("recover", 1, staged);
-      assert.equal(invalid.stdout, "");
-      assert.deepEqual(calls("npm"), []);
+      writeFileSync(
+        inventory,
+        JSON.stringify({
+          total_count: archives.length,
+          artifacts: archives.map((entry) => ({
+            ...entry,
+            digest: `sha256:${"0".repeat(64)}`
+          }))
+        })
+      );
+      await invoke("recover", 1);
     });
 
     await test("requires a consumer smoke and an unchanged remote tag before creating the GitHub Release", async () => {
       const { artifacts, calls, invoke, setRegistry } = scenario("main");
       const state = registryState();
       for (const name of names) {
-        state[name].latest = name === main ? version : engineVersion;
+        state[name].latest = version;
         state[name][tools] = state[name].latest;
       }
       setRegistry(state);
@@ -1153,7 +1214,8 @@ await describe(
         version,
         tools,
         nativePlatform(),
-        "https://registry.npmjs.org"
+        "https://registry.npmjs.org",
+        "cli,mcp"
       ];
       const smokeCalls = () =>
         calls("env").map((call) => {
@@ -1182,11 +1244,7 @@ await describe(
           "ririnto/tlaplus-plugin",
           "--verify-tag",
           "--generate-notes",
-          path.join(
-            artifacts,
-            "npm-package-main",
-            path.basename(paths[names.length - 1])
-          )
+          ...paths.map((file) => path.join(artifacts, file))
         ]
       ]);
     });

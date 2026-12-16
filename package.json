@@ -1,5 +1,5 @@
 {
-  "name": "@tlaplus-mcp/tlaplus-mcp",
+  "name": "@tlaplus-plugin/mcp",
   "version": "1.8.0-2026.11.19.1",
   "private": true,
   "description": "Parse TLA+ specifications, check models with TLC, and read TLA+ modeling guidance.",
@@ -16,6 +16,9 @@
     "dist/"
   ],
   "type": "module",
+  "imports": {
+    "#runtime": "./src/runtime.ts"
+  },
   "scripts": {
     "build": "node scripts/build.ts",
     "build:runtime": "node scripts/build.ts --runtime",
@@ -34,9 +37,10 @@
     "fix": "run-p fix:*",
     "fix:markdownlint-cli2": "markdownlint-cli2 --fix",
     "fix:ultracite": "ultracite fix",
-    "pack": "run-s --npm-path npm build build:runtime \"pack:tarballs -- ./npm/platform {@}\" --",
-    "pack:main": "run-s --npm-path npm build \"pack:tarballs -- {@}\" --",
-    "pack:tarballs": "npm pack ./npm/main",
+    "pack": "run-s --npm-path npm build build:runtime \"pack:tarballs -- ./npm/platform ./npm/runtime ./npm/cli ./npm/main {@}\" --",
+    "pack:main": "run-s --npm-path npm build \"pack:tarballs -- ./npm/cli ./npm/main {@}\" --",
+    "pack:runtime": "run-s --npm-path npm build:runtime \"pack:tarballs -- ./npm/platform ./npm/runtime {@}\" --",
+    "pack:tarballs": "npm pack",
     "prepare": "husky",
     "test": "run-s --npm-path npm check:typecheck check:test:plugin \"test:consumer -- {@}\" --",
     "test:consumer": "node tests/consumer-package.ts",

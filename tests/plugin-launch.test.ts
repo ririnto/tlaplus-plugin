@@ -142,7 +142,7 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
           assert.equal(stderr, "fixture stderr\n");
           assert.equal(
             stdout,
-            `${JSON.stringify(selected === "npx" ? ["npx", "-y", "@tlaplus-mcp/tlaplus-mcp"] : [selected])}\nMCP stdin\n`
+            `${JSON.stringify(selected === "npx" ? ["npx", "-y", "@tlaplus-plugin/mcp"] : [selected])}\nMCP stdin\n`
           );
         });
       })

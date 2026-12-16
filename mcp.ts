@@ -21,7 +21,7 @@ if (process.platform === "win32") {
         "$PATH:tlaplus-mcp"
       ]).status === 0
         ? "tlaplus-mcp"
-        : "npx -y @tlaplus-mcp/tlaplus-mcp"
+        : "npx -y @tlaplus-plugin/mcp"
     ],
     {
       ...options,
@@ -35,7 +35,7 @@ if (process.platform === "win32") {
       "-c",
       `case "$(command -v tlaplus-mcp)" in
   "")
-    exec npx -y @tlaplus-mcp/tlaplus-mcp
+    exec npx -y @tlaplus-plugin/mcp
     ;;
   *)
     exec tlaplus-mcp

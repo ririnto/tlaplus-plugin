@@ -30,10 +30,9 @@ def select_upload($jobs; $name; $job; $prior):
 | [$pages[].artifacts[]] as $uploads
 | ($matrix[0].include | map(.platform) | sort) as $platforms
 | ($phase == "preflight") as $preflight
-| ($phase == "recover" and ($ARGS.named.workflow | contains("name: npm-stage"))) as $stage
-| ($ARGS.named.event == "push" or ($phase == "recover" and ($ARGS.named.workflow | contains("publish_runtime:")))) as $main
+| ($ARGS.named.event == "push" or $phase == "recover") as $main
 | (if $main then ["main"] else $platforms end) as $targets
-| ($targets | map("npm-package-" + .) + ["npm-release"] + (if $stage then ["npm-stage"] else [] end)) as $allowed
+| ($targets | map("npm-package-" + .) + ["npm-release"]) as $allowed
 | if ($platforms | unique | length) != 7 or ($platforms | length) != 7
     or ($pages | length) == 0 or ($pages | any(.total_count != ($uploads | length)))
     or ($uploads | map(.id) | unique | length) != ($uploads | length)
@@ -45,7 +44,6 @@ def select_upload($jobs; $name; $job; $prior):
 | $uploads
 | [($targets[] as $platform
       | select_upload($jobs; "npm-package-\($platform)"; (if $main then "Build and check release packages / Check the MCP server with the published engine" else "Build and check release packages / Native package (\($platform))" end); false)),
-    select_upload($jobs; "npm-release"; "Verify release tarballs"; $preflight),
-    (if $stage then select_upload($jobs; "npm-stage"; "Submit the verified npm tarballs for approval"; false) else empty end)]
+    select_upload($jobs; "npm-release"; "Verify release tarballs"; $preflight)]
 | if $preflight then "ids=\(map(.id) | join(","))"
   else .[] | [.name, .id, (.digest | ltrimstr("sha256:"))] | @tsv end

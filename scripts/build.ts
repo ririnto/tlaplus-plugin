@@ -18,6 +18,7 @@ import { build } from "esbuild";
 import manifest from "../package.json" with { type: "json" };
 import { nativePlatform } from "../src/native-platform.ts";
 import { prepareTlaLibrary, root, runMaven } from "./jvm.ts";
+import revisions from "./mcp-resources.json" with { type: "json" };
 import { tlaVersion } from "./tla-version.ts";
 
 if (manifest.version.split("-")[0] !== tlaVersion) {
@@ -38,7 +39,7 @@ const gitEnvironment = Object.fromEntries(
  * @param repo Repository name in the TLA+ organization.
  * @param paths Files or directories to check out.
  */
-const checkout = (repo: string, paths: readonly string[]) => {
+const checkout = (repo: keyof typeof revisions, paths: readonly string[]) => {
   const cwd = path.join(stage, repo);
   const options = { cwd, env: gitEnvironment };
   execFileSync("git", ["init", "--quiet", cwd], { env: gitEnvironment });
@@ -49,7 +50,7 @@ const checkout = (repo: string, paths: readonly string[]) => {
       "--quiet",
       "--depth=1",
       `https://github.com/tlaplus/${repo}.git`,
-      "HEAD"
+      revisions[repo]
     ],
     options
   );
@@ -131,7 +132,7 @@ try {
       path.join(platformPackage, "package.json"),
       `${JSON.stringify(
         {
-          name: `${manifest.name}-${platform}`,
+          name: `@tlaplus-plugin/runtime.${platform}`,
           ...metadata,
           version: tlaVersion,
           description: `Native SANY and TLC engine for ${platform}.`,
@@ -183,45 +184,119 @@ try {
       recursive: true
     });
     await writeFile(path.join(dist, "TLA-LICENSE"), licenseText);
-    await build({
+    const clientBuild = {
       absWorkingDir: root,
       bundle: true,
-      entryPoints: ["src/launcher.mts"],
-      outfile: path.join(dist, "server.mjs"),
-      platform: "node",
+      platform: "node" as const,
       target: "node24",
-      format: "esm"
+      format: "esm" as const
+    };
+    await build({
+      ...clientBuild,
+      entryPoints: { server: "src/launcher.mts", cli: "src/cli.ts" },
+      outdir: dist,
+      outExtension: { ".js": ".mjs" }
     });
-    await chmod(path.join(dist, "server.mjs"), 0o755);
+    const cliPackage = path.join(stage, "npm/cli");
     await cp(dist, path.join(mainPackage, "dist"), { recursive: true });
-    await cp(path.join(root, "README.md"), path.join(mainPackage, "README.md"));
-    await cp(path.join(root, "LICENSE"), path.join(mainPackage, "LICENSE"));
-    await writeFile(
-      path.join(mainPackage, "package.json"),
-      `${JSON.stringify(
-        {
-          name: manifest.name,
-          ...metadata,
-          description: manifest.description,
-          bin: manifest.bin,
-          files: manifest.files,
-          type: manifest.type,
-          publishConfig: { access: "public" },
-          optionalDependencies: Object.fromEntries(
-            Object.keys(platforms).map((target) => [
-              `${manifest.name}-${target}`,
-              tlaVersion
-            ])
-          )
-        },
-        null,
-        2
-      )}\n`
+    await mkdir(path.join(cliPackage, "dist"), { recursive: true });
+    const packagedClient = {
+      ...clientBuild,
+      alias: { "#runtime": "@tlaplus-plugin/runtime" },
+      external: ["@tlaplus-plugin/runtime"]
+    };
+    await Promise.all([
+      build({
+        ...packagedClient,
+        entryPoints: ["src/launcher.mts"],
+        outfile: path.join(mainPackage, "dist/server.mjs")
+      }),
+      build({
+        ...packagedClient,
+        entryPoints: ["src/cli.ts"],
+        outfile: path.join(cliPackage, "dist/cli.mjs")
+      })
+    ]);
+    await rm(path.join(mainPackage, "dist/cli.mjs"));
+    await Promise.all([
+      chmod(path.join(dist, "server.mjs"), 0o755),
+      chmod(path.join(dist, "cli.mjs"), 0o755),
+      chmod(path.join(mainPackage, "dist/server.mjs"), 0o755),
+      chmod(path.join(cliPackage, "dist/cli.mjs"), 0o755)
+    ]);
+    await Promise.all(
+      [mainPackage, cliPackage].map(async (directory) => {
+        await cp(
+          path.join(root, "README.md"),
+          path.join(directory, "README.md")
+        );
+        await cp(path.join(root, "LICENSE"), path.join(directory, "LICENSE"));
+        const cli = directory === cliPackage;
+        await writeFile(
+          path.join(directory, "package.json"),
+          `${JSON.stringify(
+            {
+              name: cli ? "@tlaplus-plugin/cli" : manifest.name,
+              ...metadata,
+              description: manifest.description,
+              bin: cli ? { tlaplus: "dist/cli.mjs" } : manifest.bin,
+              files: manifest.files,
+              type: manifest.type,
+              publishConfig: { access: "public" },
+              dependencies: { "@tlaplus-plugin/runtime": tlaVersion }
+            },
+            null,
+            2
+          )}\n`
+        );
+      })
     );
   }
+  const runtimePackage = path.join(stage, "npm/runtime");
+  await mkdir(path.join(runtimePackage, "dist"), { recursive: true });
+  await build({
+    absWorkingDir: root,
+    bundle: true,
+    entryPoints: ["src/runtime.ts", "src/tlc.ts", "src/sany.ts"],
+    splitting: true,
+    outdir: path.join(runtimePackage, "dist"),
+    outExtension: { ".js": ".mjs" },
+    platform: "node",
+    target: "node24",
+    format: "esm"
+  });
+  await chmod(path.join(runtimePackage, "dist/tlc.mjs"), 0o755);
+  await chmod(path.join(runtimePackage, "dist/sany.mjs"), 0o755);
+  await cp(path.join(root, "LICENSE"), path.join(runtimePackage, "LICENSE"));
+  await writeFile(
+    path.join(runtimePackage, "package.json"),
+    `${JSON.stringify(
+      {
+        name: "@tlaplus-plugin/runtime",
+        ...metadata,
+        version: tlaVersion,
+        description: "Platform runtime for SANY and TLC.",
+        type: "module",
+        exports: "./dist/runtime.mjs",
+        bin: { tlc: "dist/tlc.mjs", sany: "dist/sany.mjs" },
+        files: ["dist/"],
+        publishConfig: { access: "public" },
+        optionalDependencies: Object.fromEntries(
+          Object.keys(platforms).map((target) => [
+            `@tlaplus-plugin/runtime.${target}`,
+            tlaVersion
+          ])
+        )
+      },
+      null,
+      2
+    )}\n`
+  );
   await mkdir(path.join(root, "npm"), { recursive: true });
   await Array.fromAsync(
-    runtime ? ["npm/platform"] : ["dist", "skills", "npm/main"],
+    runtime
+      ? ["npm/platform", "npm/runtime"]
+      : ["dist", "skills", "npm/main", "npm/cli", "npm/runtime"],
     async (name) => {
       await rm(path.join(root, name), { recursive: true, force: true });
       await rename(path.join(stage, name), path.join(root, name));

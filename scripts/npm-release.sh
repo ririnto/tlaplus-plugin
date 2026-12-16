@@ -22,52 +22,18 @@ else
   version=$(jq -er .version <<<"$release")
   tools_tag=$(jq -er .toolsTag <<<"$release")
   group=main
-  if [ ! -d "$root/npm-package-main" ] && [ "$mode" = prepare ]; then
-    group=historical
-  fi
 fi
 commit=$(git rev-parse HEAD)
-main=$(jq -er .name package.json)
-stem=${main#@}
-stem=${stem/\//-}
 check_log="$root/npm-release-checks.log"
 
 add_tarball() {
-  local name=$1 prefix=$2 tarball packed integrity shasum
-  tarball="$prefix$version.tgz"
+  local name=$1 tarball=$2 integrity shasum
   if [ ! -f "$root/$tarball" ] || [ -L "$root/$tarball" ]; then
     fail "Expected a regular tarball at $root/$tarball"
   fi
-  if [ "$group" != historical ]; then
-    local contents=("$root/${prefix%/*}"/*)
-    if [ "${#contents[@]}" -ne 1 ]; then
-      fail "Unexpected files in ${prefix%/*}"
-    fi
-  fi
-  if ! packed=$(tar -xOf "$root/$tarball" package/package.json |
-    jq -ces --arg name "$name" --arg version "$version" --arg main "$main" -f scripts/npm-package.jq); then
+  if ! tar -xOf "$root/$tarball" package/package.json |
+    jq -ces --arg name "$name" --arg version "$version" --slurpfile matrix .github/package-matrix.json -f scripts/npm-package.jq >>"$check_log"; then
     fail "Expected $name@$version in $tarball"
-  fi
-  if [ "$name" = "$main" ]; then
-    if ! jq -e --argjson deps "$dependencies" '.optionalDependencies == $deps' <<<"$packed" >>"$check_log"; then
-      fail "Expected all platform dependencies at $pin in $tarball"
-    fi
-  fi
-  if [ "$name" = "$main" ] && [ "$group" = historical ]; then
-    local copy target files
-    while IFS= read -r target; do
-      copy="npm-package-$target/$stem-$version.tgz"
-      files=("$root/npm-package-$target"/*)
-      if [ "${#files[@]}" -ne 2 ]; then
-        fail "Unexpected files in npm-package-$target"
-      fi
-      if [ "$copy" != "$tarball" ]; then
-        if [ ! -f "$root/$copy" ] || [ -L "$root/$copy" ] || ! tar -xOf "$root/$copy" package/package.json |
-          jq -es --argjson expected "$packed" '. == [$expected]' >>"$check_log"; then
-          fail "Conflicting main package in $copy"
-        fi
-      fi
-    done <<<"$platforms"
   fi
   integrity=$(openssl dgst -sha512 -binary "$root/$tarball" | openssl base64 -A)
   shasum=$(openssl dgst -sha1 -r "$root/$tarball" | cut -d ' ' -f 1)
@@ -77,24 +43,33 @@ add_tarball() {
 
 make_manifest() {
   set -e
-  local platform platforms dependencies pin=$version
+  local platform platforms client directory file
+  local entries=() files=()
   shopt -s dotglob nullglob
   if [ "$group" = main ]; then
-    pin=${version%%-*}
-  fi
-  local entries=()
-  platforms=$(jq -er '.include | map(.platform) | sort[]' .github/package-matrix.json)
-  dependencies=$(jq -nc --arg main "$main" --arg version "$pin" --arg platforms "$platforms" \
-    '$platforms | split("\n") | map({key: ($main + "-" + .), value: $version}) | from_entries')
-  if [ "$group" = main ]; then
-    add_tarball "$main" "npm-package-main/$stem-"
-  else
-    while IFS= read -r platform; do
-      add_tarball "$main-$platform" "npm-package-$platform/$stem-$platform-"
-    done <<<"$platforms"
-    if [ "$group" = historical ]; then
-      add_tarball "$main" "npm-package-linux-x64-gnu/$stem-"
+    files=("$root/npm-package-main"/*)
+    for client in cli mcp; do
+      file="npm-package-main/tlaplus-plugin-$client-$version.tgz"
+      if [ -f "$root/$file" ]; then
+        add_tarball "@tlaplus-plugin/$client" "$file"
+      fi
+    done
+    if [ "${#files[@]}" -eq 0 ] || [ "${#files[@]}" -ne "${#entries[@]}" ]; then
+      fail "Expected only selected CLI or MCP tarballs in npm-package-main"
     fi
+  else
+    platforms=$(jq -er '.include | map(.platform) | sort | select(length == 7 and unique == .) | .[]' .github/package-matrix.json)
+    file="tlaplus-plugin-runtime-$version.tgz"
+    while IFS= read -r platform; do
+      directory="npm-package-$platform"
+      files=("$root/$directory"/*)
+      if [ "${#files[@]}" -ne 2 ] || [ ! -f "$root/$directory/$file" ] || [ -L "$root/$directory/$file" ] ||
+        ! cmp "$root/npm-package-linux-x64-gnu/$file" "$root/$directory/$file"; then
+        fail "Unexpected files or conflicting runtime in $directory"
+      fi
+      add_tarball "@tlaplus-plugin/runtime.$platform" "$directory/tlaplus-plugin-runtime.$platform-$version.tgz"
+    done <<<"$platforms"
+    add_tarball "@tlaplus-plugin/runtime" "npm-package-linux-x64-gnu/$file"
   fi
   printf '%s\n' "${entries[@]}" |
     jq -cs --arg gitTag "$git_tag" --arg version "$version" --arg commit "$commit" \
@@ -135,8 +110,9 @@ platform=$(jq -er .platform <<<"$runtime")
   smoke_home=$(mktemp -d)
   trap 'rm -rf -- "$smoke_home"' EXIT
   node_bin=$(jq -er .node <<<"$runtime")
+  clients=$(jq -er '.packages | map(.name | split("/") | last) | join(",")' <<<"$expected")
   env -i HOME="$smoke_home" PATH="${node_bin%/*}" \
-    "$node_bin" scripts/registry-smoke.ts "$version" "$tools_tag" "$platform" https://registry.npmjs.org
+    "$node_bin" scripts/registry-smoke.ts "$version" "$tools_tag" "$platform" https://registry.npmjs.org "$clients"
 )
 bash scripts/npm-registry.sh check <<<"$expected"
 bash scripts/check-release-tag.sh <<<"$expected"

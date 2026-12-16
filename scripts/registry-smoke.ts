@@ -8,14 +8,22 @@ import { createInterface } from "node:readline";
 import type { Writable } from "node:stream";
 import { setTimeout } from "node:timers/promises";
 
-const [version, tag, platform, registry = "https://registry.npmjs.org"] =
-  process.argv.slice(2);
+const [
+  version,
+  tag,
+  platform,
+  registry = "https://registry.npmjs.org",
+  selection = "cli,mcp"
+] = process.argv.slice(2);
 assert.match(version ?? "", /^\d+\.\d+\.\d+-\d+\.\d+\.\d+\.\d+$/u);
 assert.equal(tag, `tlaplus-${version.split("-")[0]}`);
 assert.match(platform ?? "", /^[a-z0-9]+(?:-[a-z0-9]+)+$/u);
 
-const packageName = "@tlaplus-mcp/tlaplus-mcp";
-const nativeName = `tlaplus-mcp-${platform}`;
+const clients = selection.split(",");
+assert.ok(clients.length > 0 && new Set(clients).size === clients.length);
+assert.ok(clients.every((client) => client === "cli" || client === "mcp"));
+const [runtimeVersion] = version.split("-");
+const nativeName = `runtime.${platform}`;
 const registryUrl = new URL(registry);
 assert.equal(registryUrl.username, "");
 assert.equal(registryUrl.password, "");
@@ -71,7 +79,10 @@ const request = async (
 };
 
 /** @param deadline Last time to start a registry lookup, in milliseconds. */
-const waitForRelease = async (deadline: number): Promise<string> => {
+const waitForRelease = async (
+  packageName: string,
+  deadline: number
+): Promise<void> => {
   const remaining = deadline - Date.now();
   assert.ok(
     remaining > 0,
@@ -98,19 +109,22 @@ const waitForRelease = async (deadline: number): Promise<string> => {
     ) {
       const parent = object(release);
       assert.equal(typeof object(parent.dist).integrity, "string");
-      const runtime = object(parent.optionalDependencies)[
-        `@tlaplus-mcp/${nativeName}`
-      ];
-      assert.ok(typeof runtime === "string");
-      assert.equal(runtime, version.split("-")[0]);
-      return runtime;
+      assert.equal(
+        object(parent.dependencies)["@tlaplus-plugin/runtime"],
+        runtimeVersion
+      );
+      return;
     }
   }
   await setTimeout(Math.min(10_000, Math.max(0, deadline - Date.now())));
-  return await waitForRelease(deadline);
+  await waitForRelease(packageName, deadline);
 };
 
-const runtimeVersion = await waitForRelease(Date.now() + 180_000);
+await Promise.all(
+  clients.map(async (client) => {
+    await waitForRelease(`@tlaplus-plugin/${client}`, Date.now() + 180_000);
+  })
+);
 
 const work = await mkdtemp(path.join(tmpdir(), "tlaplus-registry-"));
 const nodeDirectory = path.dirname(process.execPath);
@@ -148,28 +162,56 @@ try {
     writeFile(userConfig, ""),
     writeFile(path.join(work, "package.json"), '{"private":true}\n')
   ]);
-  const install = spawnSync(
-    process.execPath,
-    [
-      npm,
-      "install",
-      "--prefer-online",
-      "--ignore-scripts",
-      "--fetch-retries=0",
-      "--no-audit",
-      "--no-fund",
-      `${packageName}@${tag}`
-    ],
-    { cwd: work, env, stdio: "inherit", timeout: 90_000 }
-  );
-  if (install.error !== undefined) {
-    throw install.error;
-  }
-  assert.equal(install.status, 0, "Public npm install failed");
-  const scope = path.join(work, "node_modules", "@tlaplus-mcp");
-  const installed = await readdir(scope);
-  const packages = ["tlaplus-mcp", nativeName];
-  assert.deepEqual(installed.toSorted(), packages);
+  const scope = path.join(work, "node_modules", "@tlaplus-plugin");
+  const packages = [...clients, "runtime", nativeName];
+  const installPackages = async (attempt: number): Promise<string[]> => {
+    const install = spawnSync(
+      process.execPath,
+      [
+        npm,
+        "install",
+        "--prefer-online",
+        "--ignore-scripts",
+        "--fetch-retries=0",
+        "--no-audit",
+        "--no-fund",
+        ...clients.map((client) => `@tlaplus-plugin/${client}@${tag}`)
+      ],
+      { cwd: work, env, encoding: "utf-8", timeout: 90_000 }
+    );
+    process.stdout.write(install.stdout ?? "");
+    process.stderr.write(install.stderr ?? "");
+    if (install.error !== undefined) {
+      throw install.error;
+    }
+    if (install.status !== 0 && !install.stderr?.includes("ETARGET")) {
+      throw new Error(
+        `Public npm install failed with status ${install.status}`
+      );
+    }
+    if (install.status === 0) {
+      const installed = await readdir(scope);
+      if (packages.every((name) => installed.includes(name))) {
+        return installed;
+      }
+      const missing = packages.filter((name) => !installed.includes(name));
+      console.error(`Missing packages after install: ${missing.join(", ")}`);
+      assert.deepEqual(
+        missing,
+        [nativeName],
+        "Only a missing optional runtime is retryable"
+      );
+    }
+    assert.ok(attempt < 2, "Public npm install did not converge");
+    await Promise.all([
+      rm(path.join(work, "node_modules"), { recursive: true, force: true }),
+      rm(path.join(work, "package-lock.json"), { force: true })
+    ]);
+    await setTimeout(10_000);
+    return await installPackages(attempt + 1);
+  };
+  const installed = await installPackages(0);
+  assert.deepEqual(installed.toSorted(), packages.toSorted());
   await Promise.all(
     packages.map(async (name) => {
       const manifest = await readFile(
@@ -179,104 +221,141 @@ try {
       const installedPackage = object(JSON.parse(manifest));
       assert.equal(
         installedPackage.version,
-        name === nativeName ? runtimeVersion : version,
+        name === "cli" || name === "mcp" ? version : runtimeVersion,
         name
       );
-      if (name !== nativeName) {
+      if (name === "cli" || name === "mcp") {
+        assert.equal(
+          object(installedPackage.dependencies)["@tlaplus-plugin/runtime"],
+          runtimeVersion
+        );
+      } else if (name === "runtime") {
         assert.equal(
           object(installedPackage.optionalDependencies)[
-            `@tlaplus-mcp/${nativeName}`
+            `@tlaplus-plugin/${nativeName}`
           ],
           runtimeVersion
         );
       }
     })
   );
-  const child = spawn(
-    process.execPath,
-    [npm, "exec", "--offline", "--", "tlaplus-mcp"],
-    {
-      cwd: work,
-      env,
-      stdio: ["pipe", "pipe", "inherit"],
-      timeout: 45_000
-    }
+  const fileName = path.join(work, "Smoke.tla");
+  const config = path.join(work, "Smoke.cfg");
+  await writeFile(
+    fileName,
+    "---- MODULE Smoke ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x\n====\n"
   );
-  const exited: Promise<unknown[]> = once(child, "exit");
-  const connection: Connection = {
-    stdin: child.stdin,
-    responses: createInterface({ input: child.stdout })[Symbol.asyncIterator]()
-  };
-  try {
-    const hello = await request(connection, 1, "initialize", {
-      protocolVersion: "2025-11-25",
-      capabilities: {},
-      clientInfo: { name: "npm-registry-smoke", version: "1" }
-    });
-    assert.equal(object(hello.serverInfo).version, version);
-    send(connection.stdin, { method: "notifications/initialized" });
-    const { tools } = await request(connection, 2, "tools/list", {});
-    assert.deepEqual(
-      array(tools)
-        .map((tool) => {
-          const { name } = object(tool);
-          assert.ok(typeof name === "string");
-          return name;
-        })
-        .toSorted(),
-      [
-        "tlaplus_mcp_sany_parse",
-        "tlaplus_mcp_tlc_check",
-        "tlaplus_mcp_tlc_explore",
-        "tlaplus_mcp_tlc_smoke"
-      ]
+  await writeFile(config, "INIT Init\nNEXT Next\n");
+  if (clients.includes("cli")) {
+    for (const command of ["parse", "check", "smoke", "explore"]) {
+      const result = spawnSync(
+        process.execPath,
+        [
+          npm,
+          "exec",
+          "--offline",
+          "--",
+          "tlaplus",
+          command,
+          "--json",
+          fileName,
+          ...(command === "parse" ? [] : ["--config", config])
+        ],
+        { cwd: work, env, encoding: "utf-8", timeout: 120_000 }
+      );
+      if (result.error !== undefined) {
+        throw result.error;
+      }
+      assert.equal(result.status, 0, result.stderr);
+      const execution = object(JSON.parse(result.stdout));
+      assert.equal(execution.exitCode, 0);
+      assert.equal(execution.failed, false, result.stdout);
+    }
+  }
+  if (clients.includes("mcp")) {
+    const child = spawn(
+      process.execPath,
+      [npm, "exec", "--offline", "--", "tlaplus-mcp"],
+      {
+        cwd: work,
+        env,
+        stdio: ["pipe", "pipe", "inherit"],
+        timeout: 45_000
+      }
     );
-    const uri = "tlaplus://knowledge/tlc-config-files.md";
-    const { contents } = await request(connection, 3, "resources/read", {
-      uri
-    });
-    const article = object(array(contents)[0]);
-    assert.equal(article.uri, uri);
-    assert.equal(
-      article.text,
-      await readFile(
-        path.join(
-          scope,
-          "tlaplus-mcp",
-          "dist",
-          "knowledgebase",
-          "tlc-config-files.md"
-        ),
-        "utf-8"
-      )
-    );
-    const fileName = path.join(work, "Smoke.tla");
-    await writeFile(
-      fileName,
-      "---- MODULE Smoke ----\nEXTENDS Naturals\nInit == 1 + 1 = 2\n====\n"
-    );
-    const parsed = await request(connection, 4, "tools/call", {
-      name: "tlaplus_mcp_sany_parse",
-      arguments: { fileName }
-    });
-    assert.equal(parsed.isError, false, JSON.stringify(parsed));
-    const { text } = object(array(parsed.content)[0]);
-    assert.ok(typeof text === "string");
-    const execution = object(JSON.parse(text));
-    assert.equal(execution.exitCode, 0);
-    assert.equal(execution.failed, false);
-    assert.ok(
-      typeof execution.stdout === "string" &&
-        execution.stdout.includes("Semantic processing of module Smoke")
-    );
-  } finally {
-    child.stdin.end();
-    const [code, signal] = await exited;
-    assert.equal(signal, null);
-    assert.equal(code, 0);
+    const exited: Promise<unknown[]> = once(child, "exit");
+    const connection: Connection = {
+      stdin: child.stdin,
+      responses: createInterface({ input: child.stdout })[
+        Symbol.asyncIterator
+      ]()
+    };
+    try {
+      const hello = await request(connection, 1, "initialize", {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "npm-registry-smoke", version: "1" }
+      });
+      assert.equal(object(hello.serverInfo).version, version);
+      send(connection.stdin, { method: "notifications/initialized" });
+      const { tools } = await request(connection, 2, "tools/list", {});
+      assert.deepEqual(
+        array(tools)
+          .map((tool) => {
+            const { name } = object(tool);
+            assert.ok(typeof name === "string");
+            return name;
+          })
+          .toSorted(),
+        [
+          "tlaplus_mcp_sany_parse",
+          "tlaplus_mcp_tlc_check",
+          "tlaplus_mcp_tlc_explore",
+          "tlaplus_mcp_tlc_smoke"
+        ]
+      );
+      const uri = "tlaplus://knowledge/tlc-config-files.md";
+      const { contents } = await request(connection, 3, "resources/read", {
+        uri
+      });
+      const article = object(array(contents)[0]);
+      assert.equal(article.uri, uri);
+      assert.equal(
+        article.text,
+        await readFile(
+          path.join(
+            scope,
+            "mcp",
+            "dist",
+            "knowledgebase",
+            "tlc-config-files.md"
+          ),
+          "utf-8"
+        )
+      );
+      const parsed = await request(connection, 4, "tools/call", {
+        name: "tlaplus_mcp_sany_parse",
+        arguments: { fileName }
+      });
+      assert.equal(parsed.isError, false, JSON.stringify(parsed));
+      const { text } = object(array(parsed.content)[0]);
+      assert.ok(typeof text === "string");
+      const execution = object(JSON.parse(text));
+      assert.equal(execution.exitCode, 0);
+      assert.equal(execution.failed, false);
+      assert.ok(
+        typeof execution.stdout === "string" &&
+          execution.stdout.includes("Semantic processing of module Smoke")
+      );
+    } finally {
+      child.stdin.end();
+      const [code, signal] = await exited;
+      assert.equal(signal, null);
+      assert.equal(code, 0);
+    }
   }
   console.log(
-    `Registry install and MCP passed for ${platform}, ${tag} → ${version}`
+    `Registry install and ${selection} passed for ${platform}, ${tag} → ${version}`
   );
 } finally {
   await rm(work, { recursive: true, force: true });

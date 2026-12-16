@@ -9,9 +9,9 @@ node scripts/tla-version.ts "$RUNTIME_VERSION"
 jq -cn --arg commit "$GITHUB_SHA" '{gitTag:null, commit:$commit}' > "$RUNNER_TEMP/source.json"
 bash scripts/check-release-tag.sh < "$RUNNER_TEMP/source.json"
 
-jq -er --slurpfile project package.json '
+jq -er '
   .include | map(.platform) | select(length == 7 and (unique | length) == 7)
-  | .[] | ($project[0].name | sub("/"; "%2f")) + "-" + .
+  | "@tlaplus-plugin%2fruntime" as $runtime | $runtime, (.[] | $runtime + "." + .)
 ' .github/package-matrix.json > "$RUNNER_TEMP/engines"
 while IFS= read -r package; do
   curl -q --silent --show-error --max-time 15 --write-out '\n%{http_code}' \
