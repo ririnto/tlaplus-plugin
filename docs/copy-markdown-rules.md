@@ -9,23 +9,11 @@ Use the Node.js runtime and Markdownlint dependencies from [the package setup](.
 | `docs/no-box-drawing` | `no-box-drawing.ts`, `no-box-drawing.LICENSE` | `no-box-drawing.test.ts` |
 | `docs/no-em-dash` | `no-em-dash.ts`, `markdown-prose.ts`, `no-em-dash.LICENSE` | `no-em-dash.test.ts` |
 
-Merge these entries into your `.markdownlint-cli2.jsonc`.
-When migrating the former box search-replace setup, remove its box entry and remove the plugin registration and dependency if no other search-replace rules use them.
-
-```json
-{
-  "config": {
-    "docs/no-box-drawing": true,
-    "docs/no-em-dash": true,
-    "docs/prose-format": true
-  },
-  "customRules": [
-    "rules/no-box-drawing.ts",
-    "rules/no-em-dash.ts",
-    "rules/prose-format.ts"
-  ]
-}
-```
+In [the source configuration](../.markdownlint-cli2.jsonc), find each rule you copied.
+Merge its `config` entry and matching `customRules` path into the target project’s `.markdownlint-cli2.jsonc`.
+Keep the target’s other rules and file selection.
+If the old search-replace plugin checked box characters, remove that entry.
+Remove the plugin registration and dependency only when no other rule uses them.
 
 ## Verify the copy
 
@@ -36,6 +24,6 @@ pnpm exec markdownlint-cli2
 node --test tests/no-box-drawing.test.ts tests/no-em-dash.test.ts
 ```
 
-Copy `scripts/check-typescript-scripts.ts` and `scripts/typescript-script-allowlist.json` with the profile's `check:typescript-scripts` package script.
+If the target also enforces TypeScript scripts, copy the [check](../scripts/check-typescript-scripts.ts), its [allowlist](../scripts/typescript-script-allowlist.json) and the `check:typescript-scripts` entry in [package.json](../package.json).
 Run `pnpm check:typescript-scripts` from the target project root in a Git checkout.
-For a host that requires one of those extensions, record the exact project-relative path and a nonempty reason in the allowlist.
+For a host that requires a `.cjs` or `.mjs` file, record the exact project-relative path and a nonempty reason in the allowlist.
