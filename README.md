@@ -140,7 +140,8 @@ Use `pnpm check:test` for all default suites.
 To run one suite, use `pnpm check:test:<suite>` with `consumer`, `markdown-rules`, `plugin`, `release`, or `workflows`.
 `pnpm check:test:release` tests release preflight offline without a native build.
 
-The consumer suite builds the native package unless you supply both tarballs.
+Run `npm run test:main` to install the main package with its published runtime and run the consumer suite without a native build.
+The default consumer suite builds the native package unless you supply both tarballs.
 To test existing tarballs, run `pnpm check:test:consumer <main.tgz> <platform.tgz>`.
 This task starts the consumer test through npm so the isolated installation uses npm's own CLI.
 
@@ -156,7 +157,7 @@ Run `npm run pack` from the checkout root to build and save both tarballs.
 The build writes the main package to `npm/main/` and the current platform package to `npm/platform/`.
 Use `npm run build` to rebuild only the MCP server and its resources.
 Use `npm run build:runtime` to compile the engine for the current platform.
-The main package pins all seven platform packages to the exact runtime version in [tla-version.ts](scripts/tla-version.ts).
+The main package pins all seven platform packages to the exact runtime version in [runtime-version.ts](src/runtime-version.ts).
 The private workspace keeps the development catalog out of both tarballs.
 
 Use `YYYY.M.D-seq` for the plugin version, Git tag, and GitHub release.

@@ -19,8 +19,18 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.value }}
       version: ${{ steps.release.outputs.version }}
+      native: ${{ steps.scope.outputs.native }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Check for native engine changes
+        id: scope
+        if: github.event_name == 'pull_request'
+        shell: sh
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: sh .github/scripts/check-runtime.sh "$BASE" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -76,7 +86,26 @@ jobs:
       - run: pnpm check:test:markdown-rules
       - run: pnpm check:markdownlint-cli2
       - run: pnpm check:typescript-scripts
+  installed-server:
+    name: Check the MCP server with the published engine
+    needs: platforms
+    if: github.event_name == 'pull_request' && needs.platforms.outputs.native == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec run-p check:typecheck check:test:plugin check:ultracite check:workflows check:test:workflows
+      - name: Install the main package with its exact runtime
+        shell: sh
+        run: JAVA_HOME="$JAVA_HOME_21_X64" npm run test:main
   native-package:
+    if: github.event_name != 'pull_request' || needs.platforms.outputs.native == 'true'
     name: Native package (${{ matrix.platform }})
     needs: platforms
     strategy:

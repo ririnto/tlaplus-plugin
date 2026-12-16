@@ -1,11 +1,19 @@
 #!/usr/bin/env node
 
-import { accessSync, constants, readFileSync, readdirSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  readFileSync,
+  readdirSync,
+  lstatSync
+} from "node:fs";
 import { createRequire } from "node:module";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import manifest from "../package.json" with { type: "json" };
 import { nativePlatform } from "./native-platform.ts";
+import { runtimeVersion } from "./runtime-version.ts";
 import {
   callTool,
   tools,
@@ -18,24 +26,53 @@ const viewer = new URL("behavior.html", import.meta.url);
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+const matches = (values: unknown, value: string) =>
+  Array.isArray(values) && values.length === 1 && values[0] === value;
+
 const resolveEngine = () => {
   const platform = nativePlatform();
-  const name =
-    process.platform === "win32" ? "tlaplus-server.exe" : "tlaplus-server";
-  const pkg = `@tlaplus-mcp/tlaplus-mcp-${platform}`;
-  try {
-    return createRequire(import.meta.url).resolve(`${pkg}/${name}`);
-  } catch {
-    const local = fileURLToPath(new URL(`../native/${name}`, import.meta.url));
-    try {
-      accessSync(local, constants.X_OK);
-      return local;
-    } catch {
-      throw new Error(
-        `Cannot start the TLA+ engine for ${platform}. Install ${pkg} or build it with npm run build:runtime.`
-      );
-    }
+  const pkg = `${manifest.name}-${platform}`;
+  const project: unknown = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf-8")
+  );
+  if (!object(project) || project.name !== manifest.name) {
+    throw new Error("Invalid MCP package manifest");
   }
+  const local = project.private === true;
+  if (
+    !local &&
+    (!object(project.optionalDependencies) ||
+      project.optionalDependencies[pkg] !== runtimeVersion)
+  ) {
+    throw new Error(`Expected an exact pin for ${pkg}@${runtimeVersion}`);
+  }
+  const file = local
+    ? fileURLToPath(new URL("../npm/platform/package.json", import.meta.url))
+    : createRequire(import.meta.url).resolve(`${pkg}/package.json`);
+  const runtime: unknown = JSON.parse(readFileSync(file, "utf-8"));
+  const libc = platform.endsWith("-gnu") ? "glibc" : "musl";
+  if (
+    !object(runtime) ||
+    runtime.name !== pkg ||
+    runtime.version !== runtimeVersion ||
+    !matches(runtime.os, process.platform) ||
+    !matches(runtime.cpu, process.arch) ||
+    (process.platform === "linux"
+      ? !matches(runtime.libc, libc)
+      : runtime.libc !== undefined)
+  ) {
+    throw new Error(`Expected ${pkg}@${runtimeVersion} for ${platform}`);
+  }
+  const executable = path.join(
+    path.dirname(file),
+    process.platform === "win32" ? "tlaplus-server.exe" : "tlaplus-server"
+  );
+  const info = lstatSync(executable);
+  if (!info.isFile() || !info.size) {
+    throw new Error(`Invalid engine in ${pkg}`);
+  }
+  accessSync(executable, constants.X_OK);
+  return executable;
 };
 
 const serve = (executable: string) => {

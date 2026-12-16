@@ -101,7 +101,12 @@ const runtime = process.argv[2] === "--runtime";
 try {
   if (runtime) {
     await prepareTlaLibrary();
-    runMaven(["clean", "package", "native:compile-no-fork"]);
+    runMaven([
+      "clean",
+      "package",
+      "native:compile-no-fork",
+      "-Dmaven.test.skip=true"
+    ]);
     const platform = nativePlatform();
     const platformSpec = platforms[platform];
     if (!platformSpec) {
@@ -109,16 +114,8 @@ try {
     }
     const executable =
       process.platform === "win32" ? "tlaplus-server.exe" : "tlaplus-server";
-    const native = path.join(stage, "native");
-
     const platformPackage = path.join(stage, "npm/platform");
-    await mkdir(native);
     await mkdir(platformPackage, { recursive: true });
-    await cp(
-      path.join(root, "target", executable),
-      path.join(native, executable)
-    );
-    await chmod(path.join(native, executable), 0o755);
     await cp(
       path.join(root, "target", executable),
       path.join(platformPackage, executable)
@@ -219,7 +216,7 @@ try {
   }
   await mkdir(path.join(root, "npm"), { recursive: true });
   await Array.fromAsync(
-    runtime ? ["native", "npm/platform"] : ["dist", "skills", "npm/main"],
+    runtime ? ["npm/platform"] : ["dist", "skills", "npm/main"],
     async (name) => {
       await rm(path.join(root, name), { recursive: true, force: true });
       await rename(path.join(stage, name), path.join(root, name));

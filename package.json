@@ -35,9 +35,11 @@
     "fix:markdownlint-cli2": "markdownlint-cli2 --fix",
     "fix:ultracite": "ultracite fix",
     "pack": "npm run build && npm run build:runtime && npm pack ./npm/main ./npm/platform",
+    "pack:main": "npm run build && npm pack ./npm/main",
     "prepare": "husky",
     "test": "npm run check:typecheck && npm run check:test:plugin && npm run test:consumer --",
     "test:consumer": "node tests/consumer-package.ts",
+    "test:main": "npm run test:consumer -- --reuse-runtime",
     "test:viewer": "playwright test --workers=2 --fully-parallel --output=target/behavior-viewer tests/behavior-viewer.test.ts"
   },
   "devDependencies": {
