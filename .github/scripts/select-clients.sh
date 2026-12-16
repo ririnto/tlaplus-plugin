@@ -38,4 +38,4 @@ select_client() {
 }
 
 select_client cli src/cli.ts src/worker.ts
-select_client mcp src/launcher.mts src/tools.ts src/main/resources/viewer scripts/mcp-resources.json scripts/mcp-licenses.ts pnpm-lock.yaml
+select_client mcp src/launcher.ts src/tools.ts src/main/resources/viewer scripts/mcp-resources.json scripts/mcp-licenses.ts pnpm-lock.yaml

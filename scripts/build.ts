@@ -205,7 +205,7 @@ try {
     if (full) {
       await build({
         ...clientBuild,
-        entryPoints: { server: "src/launcher.mts", cli: "src/cli.ts" },
+        entryPoints: { server: "src/launcher.ts", cli: "src/cli.ts" },
         outdir: dist,
         outExtension: { ".js": ".mjs" }
       });
@@ -224,7 +224,7 @@ try {
         : [
             {
               directory: mainPackage,
-              entry: "src/launcher.mts",
+              entry: "src/launcher.ts",
               output: "server.mjs"
             }
           ]),
