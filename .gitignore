@@ -6,4 +6,6 @@ skills/
 
 /target/
 native/
-npm/
+/packages/*/tlaplus-server
+/packages/*/tlaplus-server.exe
+/packages/*/TLA-LICENSE

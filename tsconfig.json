@@ -1,10 +1,19 @@
 {
-  "extends": "@tsconfig/node-lts/tsconfig.json",
+  "extends": "@tsconfig/bun/tsconfig.json",
   "compilerOptions": {
     "lib": null,
     "moduleResolution": "NodeNext",
     "noEmit": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "module": "NodeNext",
+    "allowJs": false,
+    "paths": {
+      "#runtime": ["./src/runtime.ts"],
+      "@tlaplus-plugin/cli/command": ["./apps/cli/src/command.ts"],
+      "@tlaplus-plugin/mcp/command": ["./apps/mcp/src/launcher.ts"]
+    },
+    "noUncheckedIndexedAccess": false,
+    "noImplicitOverride": false
   },
   "include": ["**/*", "**/.*/**/*", "**/.*", "**/.*/**/.*"],
   "exclude": ["dist"]

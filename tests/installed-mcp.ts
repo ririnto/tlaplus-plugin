@@ -31,7 +31,8 @@ export const checkMcp = async (
   server: string,
   cwd: string,
   model: string,
-  version: string
+  version: string,
+  args: string[] = []
 ) => {
   const client = new Client(identity, {
     capabilities: {},
@@ -39,7 +40,7 @@ export const checkMcp = async (
   });
   const transport = new ModernTransport({
     command: node,
-    args: [server],
+    args: [server, ...args],
     cwd,
     env: { PATH: path.dirname(node), TLAPLUS_BEHAVIOR_VIEWER: "0" }
   });

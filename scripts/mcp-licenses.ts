@@ -1,8 +1,14 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import { findPackageJSON } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const server = "@modelcontextprotocol/server";
+const workspace = new URL("../apps/mcp/package.json", import.meta.url);
+const serverManifest = findPackageJSON(server, workspace);
+if (serverManifest === undefined) {
+  throw new Error(`Missing package manifest for ${server}`);
+}
 const packages = [
   server,
   "@modelcontextprotocol/core",
@@ -14,8 +20,8 @@ const licenses = await Promise.all(
     const manifest = findPackageJSON(
       name,
       name === server || name === "zod"
-        ? import.meta.url
-        : import.meta.resolve(server)
+        ? workspace
+        : pathToFileURL(await realpath(serverManifest))
     );
     if (manifest === undefined) {
       throw new Error(`Missing package manifest for ${name}`);
@@ -29,7 +35,7 @@ const licenses = await Promise.all(
 );
 const directories = process.argv.slice(2);
 await Promise.all(
-  (directories.length === 0 ? ["dist", "npm/main/dist"] : directories).map(
+  (directories.length === 0 ? ["apps/mcp/dist"] : directories).map(
     async (directory) => {
       await writeFile(
         path.join(directory, "THIRD-PARTY-LICENSES"),

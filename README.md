@@ -13,6 +13,16 @@ Use Node.js 24 or later.
 You do not need Java or a separate TLA+ download.
 Keep optional dependencies enabled so npm can install the native engine for your system.
 
+Install `tlaplus-plugin` for both the CLI and MCP server.
+
+```sh
+npx tlaplus-plugin mcp
+```
+
+Use `tlaplus mcp` after installation or install the standalone MCP package.
+An older directly installed `@tlaplus-plugin/cli` can still provide the shared `tlaplus` command.
+In that project, use `node node_modules/tlaplus-plugin/dist/plugin.mjs mcp` to invoke the integrated entry point directly.
+
 ```sh
 npm install @tlaplus-plugin/mcp
 npm exec -- tlaplus-mcp
@@ -59,6 +69,10 @@ Use the same command and arguments in other stdio MCP clients.
 To launch the installed MCP server directly, run `node node_modules/@tlaplus-plugin/mcp/dist/server.mjs`.
 The engine includes the standard TLA+ modules.
 The server writes JSON-RPC to stdout and its own diagnostics to stderr.
+
+The MCP SDK rejects an unsupported protocol revision before the stdio connection selects a revision.
+SDK 2.5.0 may accept a request with an unsupported revision after the connection selects `2026-07-28`.
+Use the selected revision for subsequent requests. [MCP TypeScript SDK issue #3179](https://github.com/modelcontextprotocol/typescript-sdk/issues/3179)
 
 > [!CAUTION]
 >
@@ -130,22 +144,23 @@ For a musl build, use Alpine on the target architecture and install the official
 The Windows build uses x64 Visual Studio Build Tools 17.13.2 or later and the Windows 11 SDK.
 
 ```sh
-pnpm install
+bun install --frozen-lockfile
 npm test
 ```
 
-Use pnpm for workspace dependencies and npm for packing and consumer installation.
-`npm test` checks types and editor launchers, builds four tarballs and tests the installed commands without Java on the consumer’s `PATH`.
+Use Bun 1.4.5 for workspace setup and packing.
+The published packages run on Node 24 and can be installed with npm or pnpm.
+`npm test` checks types and editor launchers, builds five tarballs and tests the installed commands without Java on the consumer’s `PATH`.
 
 Choose the [test command](package.json) that matches the change.
 
-- Run `pnpm check` for the full default checks, including the native build.
-- Run `pnpm check:test` for the default test suites or `pnpm check:test:<suite>` for one suite.
-- Run `pnpm check:test:release` for offline publication and recovery checks.
-- Run `npm run test:main` to test both clients with the published runtime without building a native executable.
-- To reuse four local archives, run `pnpm check:test:consumer <mcp.tgz> <cli.tgz> <runtime.tgz> <platform.tgz>`.
+- Run `bun run check` for the full default checks, including the native build.
+- Run `bun run check:test` for the default test suites or `bun run check:test:<suite>` for one suite.
+- Run `bun run check:test:release` for offline publication and recovery checks.
+- Run `bun run test:main` to test both clients with the published runtime without building a native executable.
+- To reuse four local archives, run `bun run check:test:consumer <mcp.tgz> <cli.tgz> <runtime.tgz> <platform.tgz>`.
 
-Run `pnpm test:viewer` separately with Playwright Chromium installed.
+Run `bun run test:viewer` separately with Playwright Chromium installed.
 The viewer tests open the source HTML directly and need no native build.
 
 The [build script](scripts/build.ts) fetches upstream dependencies and bundles their licenses.
@@ -153,9 +168,9 @@ The package works offline after installation.
 
 ## Build a release
 
-Run `npm run pack` to build all four tarballs for the host platform.
-Use `npm run pack:main` for just the CLI and MCP or `npm run pack:runtime` for the shared runtime and host engine.
-For unpacked output, use `npm run build` for JavaScript and resources or `npm run build:runtime` for the native engine.
+Run `bun run pack` to build the integrated package, both scoped clients and both runtime tarballs for the host platform.
+Use `bun run pack:main` for the integrated package and both scoped clients or `bun run pack:runtime` for the shared runtime and host engine.
+For unpacked output, use `bun run build` for JavaScript and resources or `bun run build:runtime` for the native engine.
 
 Choose a UTC Git tag in `YYYY.M.D-seq` format without leading zeros.
 Start at `1` each UTC day and increment the sequence for each release.

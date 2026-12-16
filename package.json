@@ -1,7 +1,6 @@
 {
-  "name": "@tlaplus-plugin/mcp",
-  "version": "1.8.0-2026.11.19.1",
-  "private": true,
+  "name": "tlaplus-plugin",
+  "version": "1.8.0-2026.12.16.2",
   "description": "Parse TLA+ specifications, check models with TLC, and read TLA+ modeling guidance.",
   "license": "MIT",
   "author": "ririnto",
@@ -10,47 +9,79 @@
     "url": "git+https://github.com/ririnto/tlaplus-plugin.git"
   },
   "bin": {
-    "tlaplus-mcp": "dist/server.mjs"
+    "tlaplus": "dist/plugin.mjs"
+  },
+  "workspaces": {
+    "packages": [
+      "apps/*",
+      "packages/*"
+    ],
+    "catalog": {
+      "@modelcontextprotocol/client": "2.5.0",
+      "@modelcontextprotocol/server": "^2.5.0",
+      "@tsconfig/bun": "^1.0.12",
+      "@types/bun": "^1.4.5",
+      "@types/node": "^24.19.5",
+      "cross-spawn": "^8.0.0",
+      "esbuild": "^0.28.2",
+      "execa": "^10.2.1",
+      "husky": "^9.1.7",
+      "markdownlint": "^0.42.2",
+      "markdownlint-cli2": "^0.24.2",
+      "npm-run-all2": "^9.1.0",
+      "oxfmt": "^0.82.0",
+      "oxlint": "^1.97.0",
+      "oxlint-tsgolint": "^7.0.2009",
+      "playwright": "^1.66.0",
+      "typescript": "^7.0.2",
+      "ultracite": "^8.3.2",
+      "yaml": "^2.9.1",
+      "zod": "^4.6.7"
+    }
   },
   "files": [
-    "dist/"
+    "dist/plugin.mjs"
   ],
   "type": "module",
-  "imports": {
-    "#runtime": "./src/runtime.ts"
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
-    "build": "node scripts/build.ts && node scripts/mcp-licenses.ts",
-    "build:runtime": "node scripts/build.ts --runtime",
+    "build": "node scripts/build.ts main && node scripts/mcp-licenses.ts",
+    "build:runtime": "node scripts/build.ts runtime",
     "check": "run-p check:*",
     "check:markdownlint-cli2": "markdownlint-cli2",
     "check:test": "run-p check:test:*",
-    "check:test:consumer": "npm run test:consumer --",
+    "check:test:consumer": "node tests/consumer-package.ts",
     "check:test:markdown-rules": "node --test tests/markdown-profile.test.ts tests/no-box-drawing.test.ts tests/no-em-dash.test.ts",
     "check:test:plugin": "node --test tests/plugin-launch.test.ts",
     "check:test:release": "node --test tests/npm-release.test.ts",
     "check:test:workflows": "node --test tests/workflow-inputs.test.ts",
-    "check:typecheck": "tsc",
+    "check:typecheck": "tsc && tsc -p tsconfig.node.json",
     "check:typescript-scripts": "node scripts/check-typescript-scripts.ts",
     "check:ultracite": "ultracite check",
     "check:workflows": "node scripts/check-workflow-inputs.ts",
     "fix": "run-p fix:*",
     "fix:markdownlint-cli2": "markdownlint-cli2 --fix",
     "fix:ultracite": "ultracite fix",
-    "pack": "run-s --npm-path npm build build:runtime \"pack:tarballs -- ./npm/platform ./npm/runtime ./npm/cli ./npm/main {@}\" --",
-    "pack:main": "run-s --npm-path npm build \"pack:tarballs -- ./npm/cli ./npm/main {@}\" --",
-    "pack:runtime": "run-s --npm-path npm build:runtime \"pack:tarballs -- ./npm/platform ./npm/runtime {@}\" --",
-    "pack:tarballs": "npm pack",
+    "pack": "node scripts/pack.ts all",
+    "pack:main": "node scripts/pack.ts main",
+    "pack:runtime": "node scripts/pack.ts runtime",
     "prepare": "husky",
-    "test": "run-s --npm-path npm check:typecheck check:test:plugin \"test:consumer -- {@}\" --",
+    "test": "run-s check:typecheck check:test:plugin \"test:consumer -- {@}\" --",
     "test:consumer": "node tests/consumer-package.ts",
-    "test:main": "npm run test:consumer -- --reuse-runtime",
-    "test:viewer": "playwright test --workers=2 --fully-parallel --output=target/behavior-viewer tests/behavior-viewer.test.ts"
+    "test:main": "node tests/consumer-package.ts --reuse-runtime",
+    "test:viewer": "playwright test --workers=2 --fully-parallel --output=target/behavior-viewer tests/behavior-viewer.test.ts",
+    "pack:client": "node scripts/pack.ts"
+  },
+  "dependencies": {
+    "@tlaplus-plugin/cli": "workspace:*",
+    "@tlaplus-plugin/mcp": "workspace:*"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "catalog:",
-    "@modelcontextprotocol/server": "catalog:",
-    "@tsconfig/node-lts": "catalog:",
+    "@tsconfig/bun": "catalog:",
+    "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "cross-spawn": "catalog:",
     "esbuild": "catalog:",
@@ -65,11 +96,18 @@
     "playwright": "catalog:",
     "typescript": "catalog:",
     "ultracite": "catalog:",
-    "yaml": "catalog:",
-    "zod": "catalog:"
+    "yaml": "catalog:"
+  },
+  "overrides": {
+    "micromark-extension-math": {
+      "katex": "^0.19.1"
+    }
   },
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@12.29.0"
+  "packageManager": "bun@1.4.5",
+  "trustedDependencies": [
+    "esbuild"
+  ]
 }

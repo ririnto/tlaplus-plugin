@@ -35,7 +35,9 @@ def select_upload($jobs; $name; $job; $prior):
 | (if $main then ["main"] else $platforms end) as $targets
 | (if $main and ($preflight or any($uploads[]; .name | startswith("npm-build-"))
                  or any($jobs[]; .name | startswith("Build and check release packages / Build client (")))
-   then ["cli", "mcp"] else [] end) as $clients
+   then ["cli", "mcp"] + (if $preflight or any($jobs[]; .name == "Build and check release packages / Build client (root)")
+     or any($uploads[]; .name == "npm-build-root") then ["root"] else [] end)
+   else [] end) as $clients
 | (($targets | map("npm-package-" + .)) + ($clients | map("npm-build-" + .)) + ["npm-release"]) as $allowed
 | if ($platforms | unique | length) != 7 or ($platforms | length) != 7
     or ($pages | length) == 0 or ($pages | any(.total_count != ($uploads | length)))

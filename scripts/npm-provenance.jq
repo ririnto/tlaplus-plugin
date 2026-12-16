@@ -14,7 +14,7 @@
 | $build.resolvedDependencies[0].digest.gitCommit as $commit
 | if .version == $manifest.version and .registry == "https://registry.npmjs.org/"
     and ($bundles | length) == 1 and $proof._type == "https://in-toto.io/Statement/v1" and $proof.predicateType == $type
-    and $proof.subject == [{name: ("pkg:npm/%40" + ($name | ltrimstr("@")) + "@" + $manifest.version), digest: {sha512: $sha512}}]
+    and $proof.subject == [{name: ("pkg:npm/" + ($name | sub("^@"; "%40")) + "@" + $manifest.version), digest: {sha512: $sha512}}]
     and $build.externalParameters.workflow == {ref: $ref, repository: $repo, path: ".github/workflows/publish.yaml"}
     and $build.internalParameters.github.event_name == (if $manifest.gitTag == null then "workflow_dispatch" else "push" end)
     and ($commit | test("^[a-f0-9]{40}$")) and ($manifest.commit == null or $manifest.commit == $commit)

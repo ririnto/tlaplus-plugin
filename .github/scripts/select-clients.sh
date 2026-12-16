@@ -7,11 +7,6 @@ version=$1
 archives=$2
 mkdir clients
 
-client_metadata() {
-  manifest=$(git show "$1:package.json")
-  printf '%s\n' "$manifest" | jq -ceS --arg client "$2" '{license, author, repository, engines, description, files, type} + (if $client == "mcp" then {name, bin} else {} end)'
-}
-
 unchanged() {
   if git diff --quiet "$previous" HEAD "$@"; then
     return 0
@@ -26,16 +21,27 @@ unchanged() {
 
 select_client() {
   client=$1
-  before=$(client_metadata "$previous" "$client")
-  after=$(client_metadata HEAD "$client")
-  shift
-  if [ "$before" = "$after" ] &&
-    unchanged -G 'esbuild@|@esbuild/' -- pnpm-lock.yaml &&
-    unchanged -- pom.xml scripts/build.ts scripts/tla-version.ts tsconfig.json LICENSE "$@"; then
+  dependencies=$2
+  shift 2
+  if unchanged -G "$dependencies" -- bun.lock &&
+    unchanged -- pom.xml scripts/build.ts scripts/pack.ts scripts/tla-version.ts tsconfig.json LICENSE "$@"; then
     return
   fi
   cp "$archives/npm-build-$client/tlaplus-plugin-$client-$version.tgz" clients/
 }
 
-select_client cli src/cli.ts src/worker.ts
-select_client mcp src/launcher.ts src/tools.ts src/main/resources/viewer scripts/mcp-resources.json scripts/mcp-licenses.ts pnpm-lock.yaml
+bundler='"esbuild(@|")|@esbuild/'
+select_client cli "$bundler" apps/cli src/worker.ts
+select_client mcp "$bundler|\"(@modelcontextprotocol/(server|core)|@opentelemetry/api|zod)(@|\")" \
+  apps/mcp src/main/resources/viewer scripts/mcp-resources.json scripts/mcp-licenses.ts
+
+root_metadata() {
+  git show "$1:package.json" | jq -cesS '
+    select(length == 1) | .[0] | {name,version,bin,files,dependencies,license,author,repository,engines,description,type,publishConfig}'
+}
+
+previous_root=$(root_metadata "$previous")
+current_root=$(root_metadata HEAD)
+if [ "$previous_root" != "$current_root" ] || ! unchanged -- src/plugin.ts LICENSE; then
+  cp "$archives/npm-build-root/tlaplus-plugin-$version.tgz" clients/
+fi
