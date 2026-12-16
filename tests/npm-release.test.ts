@@ -468,7 +468,7 @@ await describe(
             const platform = runtimeGroup
               ? (platforms[index] ?? "linux-x64-gnu")
               : "main";
-            const cwd = path.join(root, name.split("/")[1]);
+            const cwd = path.join(root, "sources", name);
             const destination = path.join(directory, `npm-package-${platform}`);
             mkdirSync(cwd, { recursive: true });
             mkdirSync(destination, { recursive: true });
