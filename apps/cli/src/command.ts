@@ -1,12 +1,10 @@
-#!/usr/bin/env node
-
 import { constants } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { resolveEngine, runTool } from "#runtime";
 
-import { launch } from "./worker.ts";
+import { launch } from "../../../src/worker.ts";
 
 const usage = `Usage: tlaplus parse <file> [--json]
        tlaplus <check|smoke|explore> <file> [--config <file>] [--depth <number>] [--json] [--java-option=<arg>] [-- <TLC options...>]
@@ -118,17 +116,29 @@ const main = async () => {
   }
 };
 
-try {
-  const command = process.argv.at(2);
-  if (command === "tlc" || command === "sany") {
-    process.argv.splice(2, 1);
-    launch(command);
-  } else if (command === "--help" || command === "-h") {
-    console.log(usage);
-  } else {
-    await main();
+export const runCli = async () => {
+  try {
+    const command = process.argv.at(2);
+    if (command === "tlc" || command === "sany") {
+      process.argv.splice(2, 1);
+      launch(command);
+    } else if (command === "mcp") {
+      try {
+        import.meta.resolve("@tlaplus-plugin/mcp/command");
+      } catch {
+        throw new Error(
+          "Install tlaplus-plugin or @tlaplus-plugin/mcp to run the MCP server."
+        );
+      }
+      const { runMcp } = await import("@tlaplus-plugin/mcp/command");
+      runMcp(process.argv[3]);
+    } else if (command === "--help" || command === "-h") {
+      console.log(usage);
+    } else {
+      await main();
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode ??= 1;
   }
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode ??= 1;
-}
+};

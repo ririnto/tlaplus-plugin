@@ -23,10 +23,14 @@ import { tlaVersion } from "../scripts/tla-version.ts";
 import { linuxLibc, nativePlatform } from "../src/native-platform.ts";
 import { checkMcp } from "./installed-mcp.ts";
 
-const npm = process.env.npm_execpath;
-if (npm === undefined || npm.length === 0) {
-  throw new Error("Run this check with npm test");
-}
+const npm = path.join(
+  path.dirname(process.execPath),
+  ...(process.platform === "win32" ? [] : ["..", "lib"]),
+  "node_modules",
+  "npm",
+  "bin",
+  "npm-cli.js"
+);
 const packageName = "@tlaplus-plugin/runtime";
 
 const directory = await mkdtemp(path.join(tmpdir(), "tlaplus-consumer-"));
@@ -40,16 +44,15 @@ try {
   }
   let mainTarball: string;
   let cliTarball: string;
+  let rootTarball: string | undefined;
   let runtimeTarball: string | undefined;
   let platformTarball: string | undefined;
   if (inputs.length === 0) {
     execFileSync(
       process.execPath,
       [
-        npm,
-        "run",
-        reuse ? "pack:main" : "pack",
-        "--",
+        "scripts/pack.ts",
+        reuse ? "main" : "all",
         "--pack-destination",
         directory
       ],
@@ -57,7 +60,7 @@ try {
     );
     const entries = await readdir(directory);
     const files = entries.filter((name) => name.endsWith(".tgz"));
-    assert.equal(files.length, reuse ? 2 : 4);
+    assert.equal(files.length, reuse ? 3 : 5);
     const findTarball = (name: string) => {
       const match = files.find((file) => file.startsWith(`${name}-`));
       assert.ok(match !== undefined, `Missing ${name} tarball`);
@@ -65,21 +68,33 @@ try {
     };
     mainTarball = findTarball("tlaplus-plugin-mcp");
     cliTarball = findTarball("tlaplus-plugin-cli");
+    rootTarball = files.find((file) =>
+      /^tlaplus-plugin-\d.*\.tgz$/u.test(file)
+    );
+    if (rootTarball === undefined) {
+      throw new Error("Missing integrated package");
+    }
+    rootTarball = path.join(directory, rootTarball);
     if (!reuse) {
       runtimeTarball = findTarball("tlaplus-plugin-runtime");
       platformTarball = findTarball(`tlaplus-plugin-runtime.${platform}`);
     }
   } else {
-    assert.equal(
-      inputs.length,
-      reuse ? 2 : 4,
+    assert.ok(
+      reuse ? inputs.length === 2 || inputs.length === 3 : inputs.length === 4,
       reuse
-        ? "Supply MCP and CLI tarballs"
+        ? "Supply MCP and CLI tarballs and optionally the integrated package"
         : "Supply MCP, CLI, runtime and platform tarballs"
     );
-    [mainTarball, cliTarball, runtimeTarball, platformTarball] = inputs.map(
-      (input) => path.resolve(input)
-    );
+    if (reuse) {
+      [mainTarball, cliTarball, rootTarball] = inputs.map((input) =>
+        path.resolve(input)
+      );
+    } else {
+      [mainTarball, cliTarball, runtimeTarball, platformTarball] = inputs.map(
+        (input) => path.resolve(input)
+      );
+    }
   }
   await mkdir(consumer);
   const bin = path.join(directory, "bin");
@@ -96,6 +111,7 @@ try {
     )
   );
   env.PATH = bin;
+  env.npm_config_cache = path.join(directory, "npm-cache");
   const { error } = spawnSync("java", ["-version"], { cwd: consumer, env });
   if (error === undefined || !("code" in error) || error.code !== "ENOENT") {
     throw new Error("Java is available in the consumer environment");
@@ -127,7 +143,8 @@ try {
     "--no-audit",
     "--no-fund",
     mainTarball,
-    cliTarball
+    cliTarball,
+    ...(rootTarball === undefined ? [] : [rootTarball])
   ];
   const install = async (attempt: number): Promise<void> => {
     const result = spawnSync(node, installArgs, {
@@ -251,6 +268,28 @@ try {
     model,
     main.version
   );
+  if (rootTarball !== undefined) {
+    const top = await readPackageManifest(
+      path.join(consumer, "node_modules/tlaplus-plugin/package.json")
+    );
+    assert.deepEqual(top.dependencies, {
+      "@tlaplus-plugin/cli": cli.version,
+      "@tlaplus-plugin/mcp": main.version
+    });
+    await checkMcp(
+      node,
+      path.join(
+        consumer,
+        process.platform === "win32"
+          ? "node_modules/tlaplus-plugin/dist/plugin.mjs"
+          : "node_modules/.bin/tlaplus"
+      ),
+      consumer,
+      model,
+      main.version,
+      ["mcp"]
+    );
+  }
   const cliEntry = path.join(
     consumer,
     "node_modules/@tlaplus-plugin/cli/dist/cli.mjs"

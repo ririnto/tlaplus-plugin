@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { readFileSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { constants } from "node:os";
@@ -11,7 +10,6 @@ import {
 
 import { resolveEngine } from "#runtime";
 
-import manifest from "../package.json" with { type: "json" };
 import { registerTools, registerViewer } from "./tools.ts";
 
 class ServerTransport extends StdioServerTransport {
@@ -21,6 +19,18 @@ class ServerTransport extends StdioServerTransport {
   }
 }
 
+const manifest: unknown = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf-8")
+);
+if (
+  typeof manifest !== "object" ||
+  manifest === null ||
+  !("version" in manifest) ||
+  typeof manifest.version !== "string"
+) {
+  throw new Error("Expected an MCP package version");
+}
+const { version } = manifest;
 const viewer = new URL("behavior.html", import.meta.url);
 const serve = () => {
   const executable = resolveEngine();
@@ -32,7 +42,7 @@ const serve = () => {
     () => {
       const server = new McpServer({
         name: "tlaplus-plugin",
-        version: manifest.version
+        version
       });
       registerTools(server, executable);
       for (const { name } of articles) {
@@ -78,8 +88,10 @@ const serve = () => {
   process.on("SIGHUP", stop);
 };
 
-if (process.argv[2] === "--behavior-viewer") {
-  process.stdout.write(readFileSync(viewer));
-} else {
-  serve();
-}
+export const runMcp = (command: string | undefined) => {
+  if (command === "--behavior-viewer") {
+    process.stdout.write(readFileSync(viewer));
+  } else {
+    serve();
+  }
+};

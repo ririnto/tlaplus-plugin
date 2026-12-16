@@ -1,0 +1,28 @@
+{
+  "name": "@tlaplus-plugin/runtime.linux-arm64-gnu",
+  "version": "1.8.0",
+  "description": "Native SANY and TLC engine for linux-arm64-gnu.",
+  "license": "MIT",
+  "author": "ririnto",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ririnto/tlaplus-plugin.git"
+  },
+  "files": [
+    "tlaplus-server",
+    "TLA-LICENSE"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "libc": [
+    "glibc"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  }
+}

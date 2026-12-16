@@ -1,1 +1,1 @@
-pnpm exec run-p 'check:!(test)' 'check:test:!(consumer)'
+bun run run-p 'check:!(test)' 'check:test:!(consumer)'

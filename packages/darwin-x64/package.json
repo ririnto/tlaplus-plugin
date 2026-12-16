@@ -1,0 +1,25 @@
+{
+  "name": "@tlaplus-plugin/runtime.darwin-x64",
+  "version": "1.8.0",
+  "description": "Native SANY and TLC engine for darwin-x64.",
+  "license": "MIT",
+  "author": "ririnto",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ririnto/tlaplus-plugin.git"
+  },
+  "files": [
+    "tlaplus-server",
+    "TLA-LICENSE"
+  ],
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  }
+}

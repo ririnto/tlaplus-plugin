@@ -1,0 +1,38 @@
+{
+  "name": "@tlaplus-plugin/cli",
+  "version": "1.8.0-2026.12.16.3",
+  "description": "Check TLA+ models and run TLC and SANY.",
+  "license": "MIT",
+  "author": "ririnto",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ririnto/tlaplus-plugin.git"
+  },
+  "bin": {
+    "tlaplus": "dist/cli.mjs"
+  },
+  "files": [
+    "dist/"
+  ],
+  "type": "module",
+  "exports": {
+    "./command": "./dist/command.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@tlaplus-plugin/runtime": "workspace:*"
+  },
+  "peerDependencies": {
+    "@tlaplus-plugin/mcp": ">=1.8.0-0 <2"
+  },
+  "peerDependenciesMeta": {
+    "@tlaplus-plugin/mcp": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

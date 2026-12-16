@@ -20,10 +20,10 @@ Remove the plugin registration and dependency only when no other rule uses them.
 Run Markdownlint and the two character-rule tests from the project root.
 
 ```sh
-pnpm exec markdownlint-cli2
+bun run markdownlint-cli2
 node --test tests/no-box-drawing.test.ts tests/no-em-dash.test.ts
 ```
 
 If the target also enforces TypeScript scripts, copy the [check](../scripts/check-typescript-scripts.ts), its [allowlist](../scripts/typescript-script-allowlist.json) and the `check:typescript-scripts` entry in [package.json](../package.json).
-Run `pnpm check:typescript-scripts` from the target project root in a Git checkout.
+Run `bun run check:typescript-scripts` from the target project root in a Git checkout.
 For a host that requires a `.cjs` or `.mjs` file, record the exact project-relative path and a nonempty reason in the allowlist.
