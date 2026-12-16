@@ -75,6 +75,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             test -d packages/npm-build-cli
             test -d packages/npm-build-mcp
+            test -d packages/npm-build-root
             version=$(node scripts/release-version.ts "$GITHUB_REF_NAME")
             sh .github/scripts/select-clients.sh "$version" packages
             diff -qr clients packages/npm-package-main
@@ -180,7 +181,8 @@ jobs:
               select(($matrix | length) == 1 and $matrix[0] and .version and .toolsTag)
               | .version as $version
               | [$event[0].release.assets[].name] as $assets
-              | (["cli", "mcp"] | map(select(. as $name | $assets | index("tlaplus-plugin-\($name)-\($version).tgz")))) as $clients
+              | ([{name:"cli", suffix:"-cli"}, {name:"mcp", suffix:"-mcp"}, {name:"root", suffix:""}]
+                 | map(select(.suffix as $suffix | $assets | index("tlaplus-plugin\($suffix)-\($version).tgz")).name)) as $clients
               | select(($clients | length) > 0)
               | "clients=\($clients | join(","))", "matrix=\($matrix[0] | tojson)", "version=\(.version)", "dist_tag=\(.toolsTag)"
             ' >> "$GITHUB_OUTPUT"

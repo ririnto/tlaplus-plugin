@@ -10,7 +10,8 @@ manifest=$(jq -ces --slurpfile matrix .github/package-matrix.json '
   | (.packages | map(.name)) as $names
   | select(($engines | unique | length) == 7 and ($engines | length) == 7
       and (if .gitTag == null then $names == ($engines + [$runtime]) and (.version | contains("-") | not)
-           else (["@tlaplus-plugin/cli", "@tlaplus-plugin/mcp"] | map(select(. as $name | $names | index($name)))) == $names
+           else (["@tlaplus-plugin/cli", "@tlaplus-plugin/mcp", "tlaplus-plugin"]
+             | map(select(. as $name | $names | index($name)))) == $names
              and ($names | length) > 0 end)
       and .toolsTag == "tlaplus-\(.version | split("-")[0])"
       and (.commit | test("^[0-9a-f]{40}$")))
@@ -126,7 +127,7 @@ verify_packages() (
   audit=$(mktemp -d)
   trap 'rm -rf -- "$audit"' EXIT
   while IFS= read -r pkg; do
-    if [ "$1" = reuse ]; then
+    if [ "$1" = reuse ] || [ "$1" = pinned ]; then
       name=$(jq -er '.name | sub("/"; "%2f")' <<<"$pkg")
       metadata=$(curl -q --fail --silent --show-error --max-time 15 "$registry/$name" --write-out '\n%{http_code}')
       pkg=$(jq -ces --arg version "$version" --argjson pkg "$pkg" '
@@ -148,7 +149,7 @@ verify_packages() (
     fi
     mkdir -p "$audit/node_modules/$name"
     tar -xOf "$audit/package.tgz" package/package.json >"$audit/node_modules/$name/package.json"
-    if [ "$1" = reuse ]; then
+    if [ "$1" = reuse ] || [ "$1" = pinned ]; then
       jq -es --arg name "$name" --arg version "$version" --slurpfile matrix .github/package-matrix.json -f scripts/npm-package.jq \
         "$audit/node_modules/$name/package.json" >"$audit/identity"
     fi
@@ -200,8 +201,40 @@ verify_engines() {
   verify_packages reuse
 }
 
+verify_existing_clients() (
+  local name version date tag run_id="" manifest packages
+  jq -r '.[] | [.key,.value] | @tsv' <<<"$1" | while IFS=$'\t' read -r name version; do
+    date=${version#*-}
+    tag="${date%.*}-${date##*.}"
+    if [ "$(node scripts/release-version.ts "$tag")" != "$version" ]; then
+      echo "Invalid root dependency version for $name" >&2
+      exit 1
+    fi
+    manifest=$(jq -cn --arg version "$version" --arg tag "$tag" --arg toolsTag "$tools_tag" \
+      '{version:$version, gitTag:$tag, toolsTag:$toolsTag}')
+    packages=$(jq -cn --arg name "$name" '{name:$name}')
+    verify_packages pinned
+  done
+)
+
+root_dependencies=$(jq -ec '
+  .version as $version
+  | .packages as $packages
+  | [$packages[] | select(.name == "tlaplus-plugin")] as $roots
+  | if ($roots | length) == 0 then []
+    else $roots[0].dependencies | to_entries
+      | if (map(.key) | sort) != ["@tlaplus-plugin/cli","@tlaplus-plugin/mcp"]
+        or any(.[]; (.value | test("^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]{4}\\.[0-9]+\\.[0-9]+\\.[0-9]+$") | not))
+        or any(.[]; . as $pin | any($packages[]; .name == $pin.key) != ($pin.value == $version))
+        then error("Root pins must match the selected scoped clients") else . end
+    end
+' <<<"$manifest")
+
 if [ "$(jq -r .gitTag <<<"$manifest")" != null ]; then
   verify_engines
+fi
+if [ "$root_dependencies" != "[]" ]; then
+  verify_existing_clients "$(jq -ec --arg version "$version" 'map(select(.value != $version))' <<<"$root_dependencies")"
 fi
 if [ "$mode" = check ]; then
   verify_packages exact
@@ -213,6 +246,13 @@ if [ "$mode" = publish ]; then
     engines=$(jq -ec '.packages[:-1][]' <<<"$manifest")
     publish_missing "$engines" "$3"
     verify_packages current "$engines"
+    publish_missing "$(jq -ec '.packages[-1]' <<<"$manifest")" "$3"
+  elif [ "$root_dependencies" != "[]" ]; then
+    clients=$(jq -c '.packages[] | select(.name != "tlaplus-plugin")' <<<"$manifest")
+    if [ -n "$clients" ]; then
+      publish_missing "$clients" "$3"
+      verify_packages current "$clients"
+    fi
     publish_missing "$(jq -ec '.packages[-1]' <<<"$manifest")" "$3"
   else
     publish_missing "$packages" "$3"

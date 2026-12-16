@@ -1,7 +1,7 @@
 # Publish and recover npm releases
 
 The [publish workflow](../.github/workflows/publish.yaml) uses GitHub Actions OIDC on hosted runners.
-For all ten `@tlaplus-plugin` packages, the [trusted publisher](https://docs.npmjs.com/trusted-publishers/#managing-dist-tags-with-trusted-publishing) must identify `ririnto/tlaplus-plugin` and `publish.yaml`.
+For the integrated `tlaplus-plugin` and the ten scoped packages, the [trusted publisher](https://docs.npmjs.com/trusted-publishers/#managing-dist-tags-with-trusted-publishing) must identify `ririnto/tlaplus-plugin` and `publish.yaml`.
 Enable both **Allow npm publish** and **Allow npm dist-tag** on each package.
 Keep stored npm tokens out of the workflow.
 
@@ -45,10 +45,12 @@ It checks the signed package identity, digest, repository, branch, commit, workf
 3. Push that Git tag at the reviewed release commit.
 4. Record the original **Publish package** run ID and confirm its commit matches the tag.
 
-The CLI and MCP builds run in parallel.
-The installation check tests those two tarballs with the published runtime.
+The integrated package and both scoped clients build in parallel.
+The installation check tests all three tarballs with the published runtime.
 The [client selector](../.github/scripts/select-clients.sh) compares the release commit with the previous tag.
-Check its inputs before tagging. A change to the README alone does not select either client for publication.
+Set the version in each changed package manifest before tagging.
+Each selected package must match the version derived from the tag.
+The integrated package can keep its existing exact dependencies when a standalone client changes.
 Before publishing the changed client packages, the publisher verifies the runtime and all seven platform tarballs, platform manifests, consumer tags and signatures.
 All eight proofs must identify one `publish.yaml` dispatch on `main` at the same commit and run.
 The publisher verifies each changed client tarball and its tag-push provenance before moving `latest`.
@@ -63,6 +65,7 @@ An unexpected change or timeout stops the run before the next write.
 
 GitHub Actions serializes npm writers in the `npm-release` concurrency group.
 One job publishes runtime and client packages and writes dist-tags, including during recovery.
+Before publishing the integrated package, the job verifies the published tarball and provenance of both exact scoped versions it pins.
 Each successful registry write persists if a later operation fails, so avoid concurrent manual changes.
 A newer or unknown version, mismatched tag, failed read or digest mismatch stops the run.
 Investigate any mismatch before resuming.

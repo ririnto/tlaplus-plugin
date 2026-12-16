@@ -1,0 +1,34 @@
+{
+  "name": "@tlaplus-plugin/mcp",
+  "version": "1.8.0-2026.12.16.3",
+  "description": "Parse TLA+ specifications, check models with TLC, and read TLA+ modeling guidance.",
+  "license": "MIT",
+  "author": "ririnto",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ririnto/tlaplus-plugin.git"
+  },
+  "bin": {
+    "tlaplus-mcp": "dist/server.mjs"
+  },
+  "files": [
+    "dist/"
+  ],
+  "type": "module",
+  "exports": {
+    "./command": "./dist/command.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@tlaplus-plugin/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/server": "catalog:",
+    "zod": "catalog:"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

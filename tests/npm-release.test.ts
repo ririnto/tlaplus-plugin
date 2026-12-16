@@ -589,55 +589,57 @@ await describe(
     });
 
     await test("selects only affected client tarballs from the previous release", async () => {
-      const project = { description: "TLA+", version };
-      const lock = "  esbuild@0.28.2:\n";
+      const lock = '"esbuild": "esbuild@0.28.2"\n';
+      const rootPackage = { name: "tlaplus-plugin", version };
       const both = ["cli", "mcp"];
       await finishAll(
         (
           [
-            [{ "src/launcher.ts": "export {};" }, ["mcp"]],
-            [
-              {
-                "package.json": JSON.stringify({
-                  ...project,
-                  devDependencies: {
-                    "@modelcontextprotocol/server": "catalog:"
-                  }
-                }),
-                "pnpm-lock.yaml": `${lock}  '@modelcontextprotocol/server@2.5.0':\n`,
-                "README.md": "New MCP tools"
-              },
-              ["mcp"]
-            ],
-            [{ "src/cli.ts": "export {};" }, ["cli"]],
+            [{ "apps/mcp/src/launcher.ts": "export {};" }, ["mcp"]],
+            [{ "apps/cli/src/command.ts": "export {};" }, ["cli"]],
             [{ "src/worker.ts": "export {};" }, ["cli"]],
             [
-              { "src/worker.ts": "export {};", "src/tools.ts": "export {};" },
+              {
+                "src/worker.ts": "export {};",
+                "apps/mcp/src/tools.ts": "export {};"
+              },
               both
             ],
             [{ "scripts/mcp-licenses.ts": "export {};" }, ["mcp"]],
+            [{ "apps/mcp/package.json": '{"description":"New"}' }, ["mcp"]],
+            [
+              {
+                "apps/cli/package.json": `{"version":"${version}"}`,
+                "bun.lock": `${lock}"version": "${version}"\n`
+              },
+              ["cli"]
+            ],
+            [{ "bun.lock": `${lock}"yaml": "yaml@2.10.0"\n` }, []],
+            [{ "bun.lock": `${lock}"zod": "zod@4.4.0"\n` }, ["mcp"]],
+            [{ "README.md": "Documentation" }, []],
+            [{ "src/plugin.ts": "export {};" }, ["root"]],
             [
               {
                 "package.json": JSON.stringify({
-                  ...project,
-                  bin: { "tlaplus-mcp": "dist/new.mjs" }
-                })
+                  ...rootPackage,
+                  workspaces: { catalog: { zod: "^4.4.0" } }
+                }),
+                "bun.lock": `${lock}"zod": "zod@4.4.0"\n`
               },
               ["mcp"]
             ],
-            [{ "pnpm-lock.yaml": `${lock}  zod@4.4.0:\n` }, ["mcp"]],
-            [{ "README.md": "Documentation" }, []],
-            [{ "scripts/build.ts": "export {};" }, both],
-            [{ "pnpm-lock.yaml": "  esbuild@0.29.0:\n" }, both],
             [
               {
                 "package.json": JSON.stringify({
-                  ...project,
-                  description: "New"
+                  ...rootPackage,
+                  description: "Publishable metadata"
                 })
               },
-              both
-            ]
+              ["root"]
+            ],
+            [{ "scripts/build.ts": "export {};" }, both],
+            [{ "bun.lock": '"esbuild": "esbuild@0.29.0"\n' }, both],
+            [{ "apps/cli/package.json": '{"description":"New"}' }, ["cli"]]
           ] as const
         ).map(async ([changes, selected]) => {
           const cwd = mkdtempSync(path.join(root, "selection "));
@@ -664,26 +666,34 @@ await describe(
           ]) {
             cpSync(path.join(repo, file), path.join(cwd, file));
           }
+          writeFileSync(path.join(cwd, "bun.lock"), lock);
           writeFileSync(
             path.join(cwd, "package.json"),
-            JSON.stringify(project)
+            JSON.stringify(rootPackage)
           );
-          writeFileSync(path.join(cwd, "pnpm-lock.yaml"), lock);
           await git("add", ".");
           await git("commit", "-m", "Initial clients");
           await git("tag", "2026.9.9-8");
           for (const [name, contents] of Object.entries(changes)) {
+            mkdirSync(path.dirname(path.join(cwd, name)), { recursive: true });
             writeFileSync(path.join(cwd, name), contents);
           }
           await git("add", ".");
           await git("commit", "-m", "Change client inputs");
           const tarball = (client: string) =>
-            `tlaplus-plugin-${client}-${version}.tgz`;
-          for (const client of both) {
+            client === "root"
+              ? `tlaplus-plugin-${version}.tgz`
+              : `tlaplus-plugin-${client}-${version}.tgz`;
+          for (const client of [...both, "root"]) {
             const directory = path.join(cwd, "built", `npm-build-${client}`);
             mkdirSync(directory, { recursive: true });
             cpSync(
-              path.join(root, "main", "npm-package-main", tarball(client)),
+              path.join(
+                root,
+                "main",
+                "npm-package-main",
+                tarball(client === "root" ? "cli" : client)
+              ),
               path.join(directory, tarball(client))
             );
           }
@@ -768,24 +778,24 @@ await describe(
         name: "Build and check release packages / Check the MCP server with the published engine"
       };
       const serverUpload = { ...artifacts[0], name: "npm-package-main" };
-      const clientJobs = ["cli", "mcp"].map((client) => ({
+      const clientJobs = ["cli", "mcp", "root"].map((client) => ({
         ...serverJob,
         name: `Build and check release packages / Build client (${client})`
       }));
-      const clientUploads = ["cli", "mcp"].map((client, index) => ({
+      const clientUploads = ["cli", "mcp", "root"].map((client, index) => ({
         ...artifacts[index + 1],
         name: `npm-build-${client}`
       }));
       const builds = [serverJob, ...clientJobs];
       const uploads = [serverUpload, ...clientUploads];
       const server = await gate(builds, uploads, 0, "push");
-      assert.equal(server.stdout, "ids=1,2,3\n");
+      assert.equal(server.stdout, "ids=1,2,3,4\n");
       await gate(jobs, artifacts, 5, "push");
       await gate([serverJob], [serverUpload]);
       await gate(builds, uploads.slice(0, -1), 5, "push");
       await gate(builds.slice(0, -1), uploads, 5, "push");
       await gate(
-        [...builds.slice(0, -1), { ...clientJobs[1], conclusion: "cancelled" }],
+        [...builds.slice(0, -1), { ...clientJobs[2], conclusion: "cancelled" }],
         uploads,
         5,
         "push"
@@ -1040,6 +1050,140 @@ await describe(
       const missingBuilds = await invoke("publish", 1);
       assert.match(missingBuilds.stderr, /Release metadata does not match/u);
       assert.deepEqual(calls("npm"), []);
+    });
+
+    await test("verifies both exact pins before publishing the integrated package", async () => {
+      await finishAll(
+        [[], [cli]].map(async (selected) => {
+          const { artifacts, calls, invoke, setRegistry, workspace } =
+            scenario();
+          const pin = "1.8.0-2026.9.9.8";
+          const pinned = names.filter((name) => !selected.includes(name));
+          const top = "tlaplus-plugin";
+          const builds = (client: string) =>
+            path.join(artifacts, `npm-build-${client}`);
+          const packed = await finishAll(
+            [...names, top].map(async (name) => {
+              const client = name === top ? "root" : name.split("/")[1];
+              const build = builds(client);
+              const source = path.join(workspace, client);
+              mkdirSync(build);
+              mkdirSync(source);
+              const data = {
+                name,
+                version: pinned.includes(name) ? pin : version,
+                repository: {
+                  url: "git+https://github.com/ririnto/tlaplus-plugin.git"
+                },
+                publishConfig: { access: "public" },
+                bin:
+                  name === main
+                    ? { "tlaplus-mcp": "dist/server.mjs" }
+                    : {
+                        tlaplus:
+                          name === top ? "dist/plugin.mjs" : "dist/cli.mjs"
+                      },
+                dependencies:
+                  name === top
+                    ? Object.fromEntries(
+                        names.map((dependency) => [
+                          dependency,
+                          selected.includes(dependency) ? version : pin
+                        ])
+                      )
+                    : { [runtime]: engineVersion }
+              };
+              writeFileSync(
+                path.join(source, "package.json"),
+                JSON.stringify(data)
+              );
+              let filename;
+              if (selected.includes(name)) {
+                filename = path.basename(paths[names.indexOf(name)]);
+                cpSync(
+                  path.join(artifacts, "npm-package-main", filename),
+                  path.join(build, filename)
+                );
+              } else {
+                const result = await realNpm(
+                  ["pack", "--ignore-scripts", "--pack-destination", build],
+                  source
+                );
+                filename = result.trim();
+              }
+              assert.equal(readdirSync(build).length, 1);
+              const file = path.join(build, filename);
+              const archive = readFileSync(file);
+              if (name === top) {
+                cpSync(
+                  file,
+                  path.join(artifacts, "npm-package-main", filename)
+                );
+              }
+              return {
+                name,
+                tarball: path.relative(artifacts, file),
+                integrity: `sha512-${createHash("sha512").update(archive).digest("base64")}`,
+                shasum: createHash("sha1").update(archive).digest("hex")
+              };
+            })
+          );
+          for (const [index, name] of names.entries()) {
+            if (!selected.includes(name)) {
+              rmSync(path.join(artifacts, paths[index]));
+            }
+          }
+          writeFileSync(
+            path.join(artifacts, "pinned.json"),
+            JSON.stringify({
+              ...manifest,
+              gitTag: "2026.9.9-8",
+              version: pin,
+              packages: packed.filter(({ name }) => pinned.includes(name))
+            })
+          );
+          const prepared = await invoke("prepare");
+          writeFileSync(
+            path.join(artifacts, "npm-release/manifest.json"),
+            prepared.stdout
+          );
+          const state = registryState([]);
+          for (const engine of engines) {
+            state[engine] = { latest: engineVersion, [tools]: engineVersion };
+          }
+          for (const dependency of pinned) {
+            const newer = "1.8.0-2026.9.9.10";
+            state[dependency] = { latest: newer, [tools]: newer };
+          }
+          state[top] = { latest: pin, [tools]: pin };
+          setRegistry(state);
+          await invoke("publish", 5, { MISSING_PIN: pinned[0] });
+          assert.deepEqual(calls("npm", "publish"), []);
+          assert.deepEqual(calls("npm", "dist-tag"), []);
+          if (selected.length > 0) {
+            const { stderr } = await invoke("publish", 1, { WRONG_BYTES: cli });
+            assert.match(stderr, /Registry tarball digest mismatch/u);
+            assert.deepEqual(
+              calls("npm", "publish").map((call) => call[2]),
+              [`./${paths[0]}`]
+            );
+            assert.deepEqual(calls("npm", "dist-tag"), []);
+          }
+          await invoke("publish");
+          await invoke("publish");
+          assert.deepEqual(
+            calls("npm", "publish").map((call) => call[2]),
+            [
+              ...selected.map(() => `./${paths[0]}`),
+              `./npm-package-main/tlaplus-plugin-${version}.tgz`
+            ]
+          );
+          assert.deepEqual(
+            calls("npm", "dist-tag").map((call) => call[3]),
+            [...selected, top].map((name) => `${name}@${version}`)
+          );
+        })
+      );
     });
 
     await test("requires both macOS packages and rejects unexpected archives before any write", async () => {

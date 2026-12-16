@@ -43,11 +43,12 @@ export const resolveEngine = (): string => {
   if (
     !object(project) ||
     typeof project.version !== "string" ||
-    (project.private !== true && project.name !== "@tlaplus-plugin/runtime")
+    (project.name !== "tlaplus-plugin" &&
+      project.name !== "@tlaplus-plugin/runtime")
   ) {
     throw new Error("Invalid runtime package manifest");
   }
-  const local = project.private === true;
+  const local = project.name === "tlaplus-plugin";
   const runtimeVersion = local
     ? project.version.split("-")[0]
     : project.version;
@@ -60,7 +61,9 @@ export const resolveEngine = (): string => {
     throw new Error(`Expected an exact pin for ${pkg}@${runtimeVersion}`);
   }
   const file = local
-    ? fileURLToPath(new URL("../npm/platform/package.json", import.meta.url))
+    ? fileURLToPath(
+        new URL(`../packages/${platform}/package.json`, import.meta.url)
+      )
     : createRequire(import.meta.url).resolve(`${pkg}/package.json`);
   const runtime: unknown = JSON.parse(readFileSync(file, "utf-8"));
   validatePlatform(runtime, pkg, runtimeVersion, platform);

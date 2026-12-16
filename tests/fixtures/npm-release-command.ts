@@ -19,6 +19,27 @@ const registry = "https://registry.npmjs.org";
 const repo = "ririnto/tlaplus-plugin";
 assert.ok(artifacts !== undefined && fixture !== undefined);
 const runtimePath = path.join(artifacts, "runtime.json");
+const pinnedPath = path.join(artifacts, "pinned.json");
+const pinned = existsSync(pinnedPath)
+  ? releaseManifest(readFileSync(pinnedPath, "utf-8"))
+  : undefined;
+const pinnedRequest =
+  pinned !== undefined &&
+  ((cmd === "curl" &&
+    args.some(
+      (arg) =>
+        arg.startsWith(registry) &&
+        pinned.packages.some(({ name }) =>
+          decodeURIComponent(arg).includes(`/${name}`)
+        )
+    )) ||
+    (cmd === "npm" &&
+      args[0] === "audit" &&
+      Object.values(
+        object(
+          object(JSON.parse(readFileSync("package.json", "utf-8"))).dependencies
+        )
+      ).includes(pinned.version)));
 const engineRequest =
   existsSync(runtimePath) &&
   ((cmd === "curl" &&
@@ -34,14 +55,16 @@ const engineRequest =
           object(JSON.parse(readFileSync("package.json", "utf-8"))).dependencies
         )
       ).length === 8));
-const manifest = releaseManifest(
-  readFileSync(
-    engineRequest
-      ? runtimePath
-      : path.join(artifacts, "npm-release", "manifest.json"),
-    "utf-8"
-  )
-);
+const manifest = pinnedRequest
+  ? pinned
+  : releaseManifest(
+      readFileSync(
+        engineRequest
+          ? runtimePath
+          : path.join(artifacts, "npm-release", "manifest.json"),
+        "utf-8"
+      )
+    );
 const { version, gitTag, toolsTag, commit, packages } = manifest;
 const delayed = path.join(fixture, "delayed-attestation");
 const ref = gitTag === null ? "refs/heads/main" : `refs/tags/${gitTag}`;
@@ -342,7 +365,9 @@ if (cmd === "sleep") {
             ...(process.env.OTHER_RELEASE !== undefined && {
               [process.env.OTHER_RELEASE]: {}
             }),
-            ...(Object.values(object(state[name])).includes(version) && {
+            ...((pinnedRequest
+              ? process.env.MISSING_PIN !== name
+              : Object.values(object(state[name])).includes(version)) && {
               [version]: {
                 name,
                 version,

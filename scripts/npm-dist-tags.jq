@@ -42,9 +42,9 @@ if length != 2 or .[1] != 200 then error("Expected one successful registry respo
   elif (if $before == null then $canonical != $tags
         else [$canonical, $tags] | any(. != $before and . != $after) end)
   then error("Unexpected npm dist-tag change or disagreement")
-  elif ($versions | keys | any(. != $version and rank >= $target))
+  elif $requirements != "pinned" and ($versions | keys | any(. != $version and rank >= $target))
   then error("Cannot use an older or ambiguous release")
-  elif ([$tags.latest, $tags[$manifest.toolsTag]] | any(
+  elif $requirements != "pinned" and ([$tags.latest, $tags[$manifest.toolsTag]] | any(
     if $requirements == "exact" then . != $version
     else . != null and (. as $v | ($versions[$v] == null or (. != $version and rank >= $target))) end))
   then error("Cannot use these consumer tags")
@@ -62,5 +62,5 @@ if length != 2 or .[1] != 200 then error("Expected one successful registry respo
   elif $published.dist.attestations.url != "https://registry.npmjs.org/-/npm/v1/attestations/\($pkg.name | sub("/"; "%2f"))@\($version)"
   then error("Unexpected attestation URL")
   elif $before != null and ($tags != $after or $canonical != $after) then "pending"
-  elif $tags[$manifest.toolsTag] != $version then error("Missing or mismatched tools tag")
+  elif $requirements != "pinned" and $tags[$manifest.toolsTag] != $version then error("Missing or mismatched tools tag")
   else $published.dist.attestations.url end

@@ -1,0 +1,25 @@
+{
+  "name": "@tlaplus-plugin/runtime.win32-x64",
+  "version": "1.8.0",
+  "description": "Native SANY and TLC engine for win32-x64.",
+  "license": "MIT",
+  "author": "ririnto",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ririnto/tlaplus-plugin.git"
+  },
+  "files": [
+    "tlaplus-server.exe",
+    "TLA-LICENSE"
+  ],
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  }
+}

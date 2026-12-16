@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-apk add --no-cache binutils build-base ca-certificates git linux-headers maven zlib-dev
+apk add --no-cache binutils build-base ca-certificates git linux-headers maven unzip zlib-dev
 mkdir /build /opt/liberica
 tar -xf /inputs/source.tar -C /build
 tar -xf /inputs/nik.tar.gz -C /opt/liberica --strip-components=1
@@ -14,17 +14,16 @@ echo "Alpine $(cat /etc/alpine-release)"
 native-image --version
 mvn --version
 
-if [ -z "$(command -v pnpm)" ]; then
-  corepack enable pnpm
-fi
-pnpm install --frozen-lockfile
-npm test
-pnpm check:ultracite
-pnpm exec run-p check:workflows check:test:workflows
+unzip -q /inputs/bun.zip -d /opt
+mv /opt/bun-linux-*-musl/bun /usr/local/bin/bun
+bun install --frozen-lockfile
+bun run test
+bun run check:ultracite
+bun run run-p check:workflows check:test:workflows
 
-readelf -lW npm/platform/tlaplus-server | grep -F "Requesting program interpreter: /lib/ld-musl-"
-readelf -dW npm/platform/tlaplus-server
-if readelf --version-info -W npm/platform/tlaplus-server | grep -Fq "GLIBC_"; then
+readelf -lW "packages/$EXPECTED_PLATFORM/tlaplus-server" | grep -F "Requesting program interpreter: /lib/ld-musl-"
+readelf -dW "packages/$EXPECTED_PLATFORM/tlaplus-server"
+if readelf --version-info -W "packages/$EXPECTED_PLATFORM/tlaplus-server" | grep -Fq "GLIBC_"; then
   echo "The musl executable unexpectedly requires glibc symbols" >&2
   exit 1
 fi

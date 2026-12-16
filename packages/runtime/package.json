@@ -1,0 +1,35 @@
+{
+  "name": "@tlaplus-plugin/runtime",
+  "version": "1.8.0",
+  "description": "Platform runtime for SANY and TLC.",
+  "license": "MIT",
+  "author": "ririnto",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ririnto/tlaplus-plugin.git"
+  },
+  "bin": {
+    "sany": "dist/sany.mjs",
+    "tlc": "dist/tlc.mjs"
+  },
+  "files": [
+    "dist/"
+  ],
+  "type": "module",
+  "exports": "./dist/runtime.mjs",
+  "publishConfig": {
+    "access": "public"
+  },
+  "optionalDependencies": {
+    "@tlaplus-plugin/runtime.darwin-arm64": "workspace:*",
+    "@tlaplus-plugin/runtime.darwin-x64": "workspace:*",
+    "@tlaplus-plugin/runtime.linux-arm64-gnu": "workspace:*",
+    "@tlaplus-plugin/runtime.linux-arm64-musl": "workspace:*",
+    "@tlaplus-plugin/runtime.linux-x64-gnu": "workspace:*",
+    "@tlaplus-plugin/runtime.linux-x64-musl": "workspace:*",
+    "@tlaplus-plugin/runtime.win32-x64": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
