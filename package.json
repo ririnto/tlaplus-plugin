@@ -20,7 +20,7 @@
     "#runtime": "./src/runtime.ts"
   },
   "scripts": {
-    "build": "node scripts/build.ts",
+    "build": "node scripts/build.ts && node scripts/mcp-licenses.ts",
     "build:runtime": "node scripts/build.ts --runtime",
     "check": "run-p check:*",
     "check:markdownlint-cli2": "markdownlint-cli2",
@@ -48,6 +48,8 @@
     "test:viewer": "playwright test --workers=2 --fully-parallel --output=target/behavior-viewer tests/behavior-viewer.test.ts"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
     "@tsconfig/node-lts": "catalog:",
     "@types/node": "catalog:",
     "cross-spawn": "catalog:",
@@ -63,7 +65,8 @@
     "playwright": "catalog:",
     "typescript": "catalog:",
     "ultracite": "catalog:",
-    "yaml": "catalog:"
+    "yaml": "catalog:",
+    "zod": "catalog:"
   },
   "engines": {
     "node": ">=24"
