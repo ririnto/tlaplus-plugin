@@ -78,6 +78,21 @@ make_manifest() {
     if [ "${#files[@]}" -eq 0 ] || [ "${#files[@]}" -ne "${#entries[@]}" ]; then
       fail "Expected only selected CLI or MCP tarballs in npm-package-main"
     fi
+    if [ -e "$root/npm-build-cli" ] || [ -e "$root/npm-build-mcp" ]; then
+      for client in cli mcp; do
+        directory="npm-build-$client"
+        file="tlaplus-plugin-$client-$version.tgz"
+        files=("$root/$directory"/*)
+        if [ "${#files[@]}" -ne 1 ]; then
+          fail "Expected exactly one $client build tarball"
+        fi
+        add_tarball "@tlaplus-plugin/$client" "$directory/$file"
+        if [ -f "$root/npm-package-main/$file" ] &&
+          ! cmp -s "$root/npm-package-main/$file" "$root/$directory/$file"; then
+          fail "Packaged $client tarball differs from its build"
+        fi
+      done
+    fi
   else
     platforms=$(jq -er '.include | map(.platform) | sort | select(length == 7 and unique == .) | .[]' .github/package-matrix.json)
     file="tlaplus-plugin-runtime-$version.tgz"
@@ -99,7 +114,10 @@ make_manifest() {
   printf '%s\n' "${entries[@]}" |
     jq -cs --arg gitTag "$git_tag" --arg version "$version" --arg commit "$commit" \
       --arg toolsTag "$tools_tag" \
-      '{gitTag:(if $gitTag == "main" then null else $gitTag end), version:$version, commit:$commit, toolsTag:$toolsTag, packages:.}'
+      'map(select(.tarball | startswith("npm-build-"))) as $builds
+       | {gitTag:(if $gitTag == "main" then null else $gitTag end), version:$version, commit:$commit, toolsTag:$toolsTag,
+          packages:map(select(.tarball | startswith("npm-build-") | not))}
+       + (if ($builds | length) > 0 then {builds:$builds} else {} end)'
 }
 
 if [ "$mode" = prepare ]; then

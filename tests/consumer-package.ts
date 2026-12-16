@@ -34,12 +34,15 @@ const consumer = path.join(directory, "consumer project");
 const platform = nativePlatform();
 try {
   const inputs = process.argv.slice(2);
-  const reuse = inputs.length === 1 && inputs[0] === "--reuse-runtime";
+  const reuse = inputs[0] === "--reuse-runtime";
+  if (reuse) {
+    inputs.shift();
+  }
   let mainTarball: string;
   let cliTarball: string;
   let runtimeTarball: string | undefined;
   let platformTarball: string | undefined;
-  if (reuse || inputs.length === 0) {
+  if (inputs.length === 0) {
     execFileSync(
       process.execPath,
       [
@@ -69,8 +72,10 @@ try {
   } else {
     assert.equal(
       inputs.length,
-      4,
-      "Supply MCP, CLI, runtime and platform tarballs"
+      reuse ? 2 : 4,
+      reuse
+        ? "Supply MCP and CLI tarballs"
+        : "Supply MCP, CLI, runtime and platform tarballs"
     );
     [mainTarball, cliTarball, runtimeTarball, platformTarball] = inputs.map(
       (input) => path.resolve(input)

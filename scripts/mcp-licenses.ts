@@ -27,11 +27,14 @@ const licenses = await Promise.all(
     return `${name}\n\n${license}`;
   })
 );
+const directories = process.argv.slice(2);
 await Promise.all(
-  ["dist", "npm/main/dist"].map(async (directory) => {
-    await writeFile(
-      path.join(directory, "THIRD-PARTY-LICENSES"),
-      licenses.join("\n")
-    );
-  })
+  (directories.length === 0 ? ["dist", "npm/main/dist"] : directories).map(
+    async (directory) => {
+      await writeFile(
+        path.join(directory, "THIRD-PARTY-LICENSES"),
+        licenses.join("\n")
+      );
+    }
+  )
 );
