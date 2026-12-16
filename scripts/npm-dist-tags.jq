@@ -6,8 +6,11 @@ def date_rank:
     then $date + [(.sequence | tonumber)]
     else error("Invalid release date") end;
 
+def initial: "1.8.0-0.alpha.20261216.1";
+
 def rank:
-  if $manifest.gitTag != null then date_rank
+  if . == initial then []
+  elif $manifest.gitTag != null then date_rank
   else
     (split("-")[0] | capture("^(?<major>0|[1-9][0-9]*)\\.(?<minor>0|[1-9][0-9]*)\\.(?<patch>0|[1-9][0-9]*)$") // error("Invalid engine version")
      | [.major,.minor,.patch] | map(tonumber)) +
@@ -31,6 +34,11 @@ if length != 2 or .[1] != 200 then error("Expected one successful registry respo
     or ($versions | length) == 0 or ($tags.latest | type) != "string"
     or (($tags | has($manifest.toolsTag)) and ($tags[$manifest.toolsTag] | type) != "string")
   then error("Expected a registered package")
+  elif ($versions | has(initial)) and
+    (($versions[initial] | .name != $pkg.name or .version != initial)
+     or ($tags | to_entries | any(.value == initial and .key != "latest"))
+     or (($versions | keys) == [initial] and $tags != {latest:initial}))
+  then error("Unexpected initial package or tags")
   elif (if $before == null then $canonical != $tags
         else [$canonical, $tags] | any(. != $before and . != $after) end)
   then error("Unexpected npm dist-tag change or disagreement")

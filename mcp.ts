@@ -1,50 +1,16 @@
-import type { ChildProcess } from "node:child_process";
-import { spawn, spawnSync } from "node:child_process";
-import path from "node:path";
+import { spawn } from "node:child_process";
 
-const options = { stdio: "inherit" } as const;
-let child: ChildProcess;
-
-if (process.platform === "win32") {
-  const { SystemRoot, ComSpec } = process.env;
-  if (SystemRoot === undefined) {
-    throw new TypeError("SystemRoot is required to locate where.exe");
-  }
-  child = spawn(
-    ComSpec ?? "cmd.exe",
-    [
-      "/d",
-      "/s",
-      "/c",
-      spawnSync(path.join(SystemRoot, "System32", "where.exe"), [
-        "/q",
-        "$PATH:tlaplus-mcp"
-      ]).status === 0
-        ? "tlaplus-mcp"
-        : "npx -y @tlaplus-mcp/tlaplus-mcp"
-    ],
-    {
-      ...options,
-      env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" }
-    }
-  );
-} else {
-  child = spawn(
-    "/bin/sh",
-    [
-      "-c",
-      `case "$(command -v tlaplus-mcp)" in
-  "")
-    exec npx -y @tlaplus-mcp/tlaplus-mcp
-    ;;
-  *)
-    exec tlaplus-mcp
-    ;;
-esac`
-    ],
-    options
-  );
-}
+const child =
+  process.platform === "win32"
+    ? spawn(
+        process.env.ComSpec ?? "cmd.exe",
+        ["/d", "/s", "/c", "npx -y @tlaplus-plugin/mcp"],
+        {
+          stdio: "inherit",
+          env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" }
+        }
+      )
+    : spawn("npx", ["-y", "@tlaplus-plugin/mcp"], { stdio: "inherit" });
 
 const signals = ["SIGHUP", "SIGINT", "SIGTERM"] as const;
 const forward = (signal: NodeJS.Signals) => {

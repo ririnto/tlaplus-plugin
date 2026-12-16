@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import {
   access,
   chmod,
@@ -13,6 +14,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import matrix from "../.github/package-matrix.json" with { type: "json" };
 import { prepareTlaLibrary, root, runMaven } from "../scripts/jvm.ts";
@@ -24,7 +26,7 @@ const npm = process.env.npm_execpath;
 if (npm === undefined || npm.length === 0) {
   throw new Error("Run this check with npm test");
 }
-const packageName = "@tlaplus-mcp/tlaplus-mcp";
+const packageName = "@tlaplus-plugin/runtime";
 
 const directory = await mkdtemp(path.join(tmpdir(), "tlaplus-consumer-"));
 const consumer = path.join(directory, "consumer project");
@@ -33,6 +35,8 @@ try {
   const inputs = process.argv.slice(2);
   const reuse = inputs.length === 1 && inputs[0] === "--reuse-runtime";
   let mainTarball: string;
+  let cliTarball: string;
+  let runtimeTarball: string | undefined;
   let platformTarball: string | undefined;
   if (reuse || inputs.length === 0) {
     execFileSync(
@@ -49,27 +53,27 @@ try {
     );
     const entries = await readdir(directory);
     const files = entries.filter((name) => name.endsWith(".tgz"));
-    assert.equal(files.length, reuse ? 1 : 2);
-    const main = files.find((name) =>
-      /^tlaplus-mcp-tlaplus-mcp-[0-9]/u.test(name)
-    );
-    assert.ok(main !== undefined);
-    mainTarball = path.join(directory, main);
+    assert.equal(files.length, reuse ? 2 : 4);
+    const findTarball = (name: string) => {
+      const match = files.find((file) => file.startsWith(`${name}-`));
+      assert.ok(match !== undefined, `Missing ${name} tarball`);
+      return path.join(directory, match);
+    };
+    mainTarball = findTarball("tlaplus-plugin-mcp");
+    cliTarball = findTarball("tlaplus-plugin-cli");
     if (!reuse) {
-      const runtime = files.find((name) =>
-        name.startsWith(`tlaplus-mcp-tlaplus-mcp-${platform}-`)
-      );
-      assert.ok(runtime !== undefined);
-      platformTarball = path.join(directory, runtime);
+      runtimeTarball = findTarball("tlaplus-plugin-runtime");
+      platformTarball = findTarball(`tlaplus-plugin-runtime.${platform}`);
     }
   } else {
     assert.equal(
       inputs.length,
-      2,
-      "Supply both the main and platform tarballs"
+      4,
+      "Supply MCP, CLI, runtime and platform tarballs"
     );
-    mainTarball = path.resolve(inputs[0]);
-    platformTarball = path.resolve(inputs[1]);
+    [mainTarball, cliTarball, runtimeTarball, platformTarball] = inputs.map(
+      (input) => path.resolve(input)
+    );
   }
   await mkdir(consumer);
   const bin = path.join(directory, "bin");
@@ -91,7 +95,8 @@ try {
     throw new Error("Java is available in the consumer environment");
   }
   console.log("Consumer environment has no Java executable or JAVA_HOME");
-  if (platformTarball !== undefined) {
+  if (runtimeTarball !== undefined && platformTarball !== undefined) {
+    await copyFile(runtimeTarball, path.join(consumer, "runtime.tgz"));
     await copyFile(platformTarball, path.join(consumer, "platform.tgz"));
   }
   await writeFile(
@@ -101,31 +106,65 @@ try {
       overrides: reuse
         ? undefined
         : {
-            [`${packageName}-${platform}`]: "file:./platform.tgz"
+            [packageName]: "file:./runtime.tgz",
+            [`${packageName}.${platform}`]: "file:./platform.tgz"
           }
     })
   );
-  execFileSync(
-    node,
-    [
-      npm,
-      "install",
-      "--ignore-scripts",
-      ...(reuse ? ["--registry=https://registry.npmjs.org"] : ["--offline"]),
-      "--no-audit",
-      "--no-fund",
-      mainTarball
-    ],
-    {
+  const installArgs = [
+    npm,
+    "install",
+    "--ignore-scripts",
+    ...(reuse
+      ? ["--registry=https://registry.npmjs.org", "--prefer-online"]
+      : ["--offline"]),
+    "--no-audit",
+    "--no-fund",
+    mainTarball,
+    cliTarball
+  ];
+  const install = async (attempt: number): Promise<void> => {
+    const result = spawnSync(node, installArgs, {
       cwd: consumer,
       env,
-      stdio: "inherit"
+      encoding: "utf-8"
+    });
+    process.stdout.write(result.stdout ?? "");
+    process.stderr.write(result.stderr ?? "");
+    assert.ifError(result.error);
+    const missingPlatform =
+      result.status === 0 &&
+      !existsSync(
+        path.join(
+          consumer,
+          `node_modules/${packageName}.${platform}/package.json`
+        )
+      );
+    if (result.status === 0 && !missingPlatform) {
+      return;
     }
-  );
-  const installed = path.join(
-    consumer,
-    "node_modules/@tlaplus-mcp/tlaplus-mcp"
-  );
+    if (
+      !reuse ||
+      attempt >= 2 ||
+      (!missingPlatform && !result.stderr.includes("ETARGET"))
+    ) {
+      throw new Error(
+        `npm install failed or omitted the host runtime (status ${result.status})`
+      );
+    }
+    console.log(
+      "Retrying npm install after registry metadata propagation delay"
+    );
+    await rm(path.join(consumer, "node_modules"), {
+      recursive: true,
+      force: true
+    });
+    await rm(path.join(consumer, "package-lock.json"), { force: true });
+    await delay(5000);
+    await install(attempt + 1);
+  };
+  await install(0);
+  const installed = path.join(consumer, "node_modules/@tlaplus-plugin/mcp");
   await access(path.join(installed, "LICENSE"));
   const dist = path.join(installed, "dist");
   await access(path.join(dist, "TLA-LICENSE"));
@@ -144,7 +183,7 @@ try {
   );
   const nativePackage = path.join(
     consumer,
-    `node_modules/${packageName}-${platform}`
+    `node_modules/${packageName}.${platform}`
   );
   await access(path.join(nativePackage, "TLA-LICENSE"));
   const main = await readPackageManifest(path.join(installed, "package.json"));
@@ -154,11 +193,24 @@ try {
   assert.doesNotMatch(JSON.stringify([main, binary]), /"catalog:/u);
   assert.equal(main.version.split("-")[0], tlaVersion);
   assert.equal(binary.version, tlaVersion);
+  const runtime = await readPackageManifest(
+    path.join(consumer, `node_modules/${packageName}/package.json`)
+  );
+  const cli = await readPackageManifest(
+    path.join(consumer, "node_modules/@tlaplus-plugin/cli/package.json")
+  );
+  assert.equal(cli.version, main.version);
+  assert.deepEqual(main.dependencies, { [packageName]: tlaVersion });
+  assert.deepEqual(cli.dependencies, { [packageName]: tlaVersion });
+  assert.equal(runtime.version, tlaVersion);
+  assert.deepEqual(runtime.bin, { tlc: "dist/tlc.mjs", sany: "dist/sany.mjs" });
+  assert.deepEqual(cli.bin, { tlaplus: "dist/cli.mjs" });
+  assert.deepEqual(main.bin, { "tlaplus-mcp": "dist/server.mjs" });
   assert.deepEqual(
-    main.optionalDependencies,
+    runtime.optionalDependencies,
     Object.fromEntries(
       matrix.include.map((target) => [
-        `${packageName}-${target.platform}`,
+        `${packageName}.${target.platform}`,
         tlaVersion
       ])
     )
@@ -169,8 +221,103 @@ try {
   }
   console.log("Main knowledgebase entries:", knowledgeFiles.join(", "));
   console.log(
-    `npm selected ${packageName}-${platform} as an optional dependency`
+    `npm selected ${packageName}.${platform} as an optional dependency`
   );
+  const models = path.join(root, "src/test/resources/models");
+  const model = path.join(models, "Counter.tla");
+  const config = path.join(models, "Counter.cfg");
+  const cliEntry = path.join(
+    consumer,
+    "node_modules/@tlaplus-plugin/cli/dist/cli.mjs"
+  );
+  for (const command of ["parse", "check", "smoke", "explore"]) {
+    const args = [cliEntry, command, model, "--json"];
+    if (command !== "parse") {
+      args.push("--config", config);
+    }
+    if (command === "smoke" || command === "explore") {
+      args.push("--depth", "3");
+    }
+    const result = spawnSync(node, args, {
+      cwd: consumer,
+      env,
+      encoding: "utf-8",
+      timeout: 120_000
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    const execution: unknown = JSON.parse(result.stdout);
+    assert.ok(execution !== null && typeof execution === "object");
+    assert.ok("failed" in execution && "truncated" in execution);
+    assert.equal(execution.failed, false);
+    assert.equal(execution.truncated, false);
+    if (command === "explore") {
+      assert.ok(
+        "behavior" in execution && typeof execution.behavior === "string"
+      );
+      assert.match(execution.behavior, /STATE_1/u);
+    }
+  }
+  const broken = spawnSync(
+    node,
+    [cliEntry, "parse", path.join(models, "Broken.tla"), "--json"],
+    {
+      cwd: consumer,
+      env,
+      encoding: "utf-8",
+      timeout: 120_000
+    }
+  );
+  assert.ifError(broken.error);
+  assert.notEqual(broken.status, 0);
+  const failedExecution: unknown = JSON.parse(broken.stdout);
+  assert.ok(
+    failedExecution !== null &&
+      typeof failedExecution === "object" &&
+      "failed" in failedExecution
+  );
+  assert.equal(failedExecution.failed, true);
+  const runtimeDist = path.join(consumer, `node_modules/${packageName}/dist`);
+  const sany = spawnSync(node, [path.join(runtimeDist, "sany.mjs"), model], {
+    cwd: consumer,
+    env,
+    encoding: "utf-8",
+    timeout: 120_000
+  });
+  assert.ifError(sany.error);
+  assert.equal(sany.status, 0, sany.stderr);
+  assert.match(sany.stdout, /Semantic processing of module Counter/u);
+  const tlc = spawnSync(
+    node,
+    [path.join(runtimeDist, "tlc.mjs"), "-config", config, model],
+    {
+      cwd: consumer,
+      env,
+      encoding: "utf-8",
+      timeout: 120_000
+    }
+  );
+  assert.ifError(tlc.error);
+  assert.equal(tlc.status, 0, tlc.stderr);
+  assert.match(tlc.stdout, /Model checking completed/u);
+  const api = spawnSync(
+    node,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import { resolveEngine, runTool } from "@tlaplus-plugin/runtime";
+    const result = await runTool(resolveEngine(), "sany", {
+      file: process.argv[1], options: [], javaOptions: [], depth: 1
+    }, new AbortController().signal);
+    if (result.failed || !result.stdout.includes("Semantic processing of module Counter")) process.exitCode = 1;
+  `,
+      model
+    ],
+    { cwd: consumer, env, encoding: "utf-8", timeout: 120_000 }
+  );
+  assert.ifError(api.error);
+  assert.equal(api.status, 0, api.stderr);
   await prepareTlaLibrary();
   runMaven([
     "test",
@@ -199,7 +346,7 @@ try {
     assert.equal(rejected.status, 1);
     assert.ok(
       rejected.stderr.includes(
-        `Expected ${packageName}-${platform}@${tlaVersion}`
+        `Expected ${packageName}.${platform}@${tlaVersion}`
       ),
       rejected.stderr
     );
@@ -209,9 +356,9 @@ try {
   const output = process.env.TLAPLUS_PACKAGE_OUTPUT;
   if (output !== undefined) {
     await Promise.all(
-      (platformTarball === undefined
-        ? [mainTarball]
-        : [mainTarball, platformTarball]
+      (platformTarball === undefined || runtimeTarball === undefined
+        ? [mainTarball, cliTarball]
+        : [mainTarball, cliTarball, runtimeTarball, platformTarball]
       ).map(async (tarball) => {
         await copyFile(tarball, path.join(output, path.basename(tarball)));
       })

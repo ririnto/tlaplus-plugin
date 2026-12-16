@@ -13,7 +13,7 @@ on:
         description: Exact TLA+ engine version to build on main
         type: string
       publish_runtime:
-        description: Publish the seven verified engines
+        description: Publish the seven verified engines and runtime
         type: boolean
         default: false
       release_tag:
@@ -157,6 +157,7 @@ jobs:
       matrix: ${{ steps.release.outputs.matrix }}
       version: ${{ steps.release.outputs.version }}
       dist_tag: ${{ steps.release.outputs.dist_tag }}
+      clients: ${{ steps.release.outputs.clients }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -166,9 +167,13 @@ jobs:
         shell: bash
         run: |-
           node scripts/release-version.ts "$GITHUB_REF_NAME" --json |
-            jq -er --slurpfile matrix .github/package-matrix.json '
+            jq -er --slurpfile matrix .github/package-matrix.json --slurpfile event "$GITHUB_EVENT_PATH" '
               select(($matrix | length) == 1 and $matrix[0] and .version and .toolsTag)
-              | "matrix=\($matrix[0] | tojson)", "version=\(.version)", "dist_tag=\(.toolsTag)"
+              | .version as $version
+              | [$event[0].release.assets[].name] as $assets
+              | (["cli", "mcp"] | map(select(. as $name | $assets | index("tlaplus-plugin-\($name)-\($version).tgz")))) as $clients
+              | select(($clients | length) > 0)
+              | "clients=\($clients | join(","))", "matrix=\($matrix[0] | tojson)", "version=\(.version)", "dist_tag=\(.toolsTag)"
             ' >> "$GITHUB_OUTPUT"
   registry-smoke:
     name: Public registry smoke (${{ matrix.platform }})
@@ -182,6 +187,7 @@ jobs:
       matrix: ${{ fromJSON(needs.registry-metadata.outputs.matrix) }}
     env:
       RELEASE_VERSION: ${{ needs.registry-metadata.outputs.version }}
+      CLIENTS: ${{ needs.registry-metadata.outputs.clients }}
       RELEASE_DIST_TAG: ${{ needs.registry-metadata.outputs.dist_tag }}
       EXPECTED_PLATFORM: ${{ matrix.platform }}
     steps:
@@ -197,11 +203,11 @@ jobs:
           node-version: 24
           token: ""
           package-manager-cache: false
-      - name: Install from public npm and exercise MCP
+      - name: Install from public npm and exercise released clients
         if: ${{ !matrix.alpine_container }}
         shell: bash
-        run: node registry-smoke.ts "$RELEASE_VERSION" "$RELEASE_DIST_TAG" "$EXPECTED_PLATFORM"
-      - name: Install from public npm and exercise MCP in Alpine
+        run: node registry-smoke.ts "$RELEASE_VERSION" "$RELEASE_DIST_TAG" "$EXPECTED_PLATFORM" https://registry.npmjs.org "$CLIENTS"
+      - name: Install from public npm and exercise released clients in Alpine
         if: matrix.alpine_container
         shell: bash
         env:
@@ -215,4 +221,4 @@ jobs:
           fi
           docker run --rm --platform "linux/$CONTAINER_ARCH" \
             --mount "type=bind,source=$PWD/registry-smoke.ts,target=/registry-smoke.ts,readonly" \
-            "$ALPINE_CONTAINER" node /registry-smoke.ts "$RELEASE_VERSION" "$RELEASE_DIST_TAG" "$EXPECTED_PLATFORM"
+            "$ALPINE_CONTAINER" node /registry-smoke.ts "$RELEASE_VERSION" "$RELEASE_DIST_TAG" "$EXPECTED_PLATFORM" https://registry.npmjs.org "$CLIENTS"

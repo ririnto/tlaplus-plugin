@@ -3,14 +3,15 @@ set -euo pipefail
 
 mode=$1
 run_id=${2:-}
-manifest=$(jq -ces --arg mode "$mode" --slurpfile matrix .github/package-matrix.json --slurpfile project package.json '
+manifest=$(jq -ces --slurpfile matrix .github/package-matrix.json '
   select(length == 1) | .[0]
-  | $project[0].name as $main
-  | ($matrix[0].include | map($main + "-" + .platform) | sort) as $engines
+  | "@tlaplus-plugin/runtime" as $runtime
+  | ($matrix[0].include | map($runtime + "." + .platform) | sort) as $engines
   | (.packages | map(.name)) as $names
   | select(($engines | unique | length) == 7 and ($engines | length) == 7
-      and (if .gitTag == null then $names == $engines and (.version | contains("-") | not)
-           else $names == [$main] or ($mode != "publish" and $names == ($engines + [$main])) end)
+      and (if .gitTag == null then $names == ($engines + [$runtime]) and (.version | contains("-") | not)
+           else (["@tlaplus-plugin/cli", "@tlaplus-plugin/mcp"] | map(select(. as $name | $names | index($name)))) == $names
+             and ($names | length) > 0 end)
       and .toolsTag == "tlaplus-\(.version | split("-")[0])"
       and (.commit | test("^[0-9a-f]{40}$")))
 ')
@@ -86,7 +87,6 @@ read_registry() {
     if [ "$state" = pending ]; then
       continue
     fi
-    # A stale package listing alone cannot authorize a publish.
     if [ "$state" = missing ] && ! "${get[@]}" "$registry/$name/$version" |
       jq -s --arg version "$version" '
         if . == ["version not found: \($version)", 404] then empty else error("Unexpected version response") end
@@ -146,15 +146,14 @@ verify_packages() (
       echo "Registry tarball digest mismatch for $name@$version" >&2
       exit 1
     fi
-    # Audit the exact package manifests without installing or running platform code.
     mkdir -p "$audit/node_modules/$name"
     tar -xOf "$audit/package.tgz" package/package.json >"$audit/node_modules/$name/package.json"
     if [ "$1" = reuse ]; then
-      jq -es --arg name "$name" --arg version "$version" --arg main "$main" -f scripts/npm-package.jq \
+      jq -es --arg name "$name" --arg version "$version" --slurpfile matrix .github/package-matrix.json -f scripts/npm-package.jq \
         "$audit/node_modules/$name/package.json" >"$audit/identity"
     fi
     jq -cn --arg name "$name" --arg sha512 "$sha512" '{name:$name, sha512:$sha512}' >>"$audit/packages"
-  done <<<"$packages"
+  done <<<"${2:-$packages}"
   if [ -s "$audit/packages" ]; then
     jq -s --arg version "$version" '{dependencies: (map({key:.name, value:$version}) | from_entries)}' \
       "$audit/packages" >"$audit/package.json"
@@ -193,16 +192,15 @@ publish_missing() {
 }
 
 verify_engines() {
-  local main version=${version%%-*} run_id="" manifest packages
-  main=$(jq -er .name package.json)
-  manifest=$(jq -cn --arg main "$main" --arg version "$version" --arg toolsTag "$tools_tag" \
+  local version=${version%%-*} run_id="" manifest packages
+  manifest=$(jq -cn --arg runtime "@tlaplus-plugin/runtime" --arg version "$version" --arg toolsTag "$tools_tag" \
     --slurpfile matrix .github/package-matrix.json '
-      {version:$version, toolsTag:$toolsTag, packages:($matrix[0].include | map({name:($main + "-" + .platform)}))}')
+      {version:$version, toolsTag:$toolsTag, packages:(($matrix[0].include | map({name:($runtime + "." + .platform)})) + [{name:$runtime}])}')
   packages=$(jq -ec '.packages[]' <<<"$manifest")
   verify_packages reuse
 }
 
-if [ "$(jq -r '.packages | length' <<<"$manifest")" = 1 ]; then
+if [ "$(jq -r .gitTag <<<"$manifest")" != null ]; then
   verify_engines
 fi
 if [ "$mode" = check ]; then
@@ -211,7 +209,14 @@ if [ "$mode" = check ]; then
 fi
 if [ "$mode" = publish ]; then
   verify_packages publish
-  publish_missing "$packages" "$3"
+  if [ "$(jq -r .gitTag <<<"$manifest")" = null ]; then
+    engines=$(jq -ec '.packages[:-1][]' <<<"$manifest")
+    publish_missing "$engines" "$3"
+    verify_packages current "$engines"
+    publish_missing "$(jq -ec '.packages[-1]' <<<"$manifest")" "$3"
+  else
+    publish_missing "$packages" "$3"
+  fi
 fi
 
 verify_packages current

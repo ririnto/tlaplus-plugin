@@ -24,10 +24,9 @@ attempt=$(gh api "$run" | jq -es --arg repo "$repo" --arg tag "$tag" --arg commi
 
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
-git show "$commit:.github/workflows/publish.yaml" >"$root/workflow"
 gh api --paginate "$run/jobs?filter=all&per_page=100" >"$root/run.json"
 gh api --paginate "$run/artifacts?per_page=100" >>"$root/run.json"
-jq -ers --arg phase recover --argjson attempt "$attempt" --rawfile workflow "$root/workflow" --arg id "$run_id" --arg tag "$tag" --arg commit "$commit" \
+jq -ers --arg phase recover --argjson attempt "$attempt" --arg id "$run_id" --arg tag "$tag" --arg commit "$commit" \
   --slurpfile matrix .github/package-matrix.json -f .github/scripts/release-artifacts.jq "$root/run.json" >"$root/artifacts.tsv"
 while IFS=$'\t' read -r name id digest; do
   gh api "repos/$repo/actions/artifacts/$id/zip" >"$root/artifact.zip"
@@ -40,7 +39,7 @@ while IFS=$'\t' read -r name id digest; do
   fi
   while IFS= read -r file; do
     case "$name/$file" in
-    npm-release/manifest.json | npm-stage/submissions.ndjson) ;;
+    npm-release/manifest.json) ;;
     npm-package-*/*.tgz)
       if [[ ! $file =~ ^[a-z0-9][a-z0-9.-]*\.tgz$ ]]; then
         echo "Invalid package filename in $name" >&2
@@ -58,7 +57,4 @@ done <"$root/artifacts.tsv"
 
 expected=$(bash scripts/npm-release.sh prepare "$tag" "$root" | jq -ce --arg commit "$commit" '.commit = $commit')
 jq -es --argjson expected "$expected" '. == [$expected]' "$root/npm-release/manifest.json" >&2
-if [ -d "$root/npm-stage" ]; then
-  jq -es --argjson manifest "$expected" -f .github/scripts/npm-submissions.jq "$root/npm-stage/submissions.ndjson" >&2
-fi
 printf '%s\n' "$expected"

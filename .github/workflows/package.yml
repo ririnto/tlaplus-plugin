@@ -103,6 +103,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -120,11 +122,17 @@ jobs:
         env:
           TLAPLUS_PACKAGE_OUTPUT: .
         run: JAVA_HOME="$JAVA_HOME_21_X64" npm run test:main
+      - name: Select changed clients
+        if: inputs.release_tag != ''
+        shell: sh
+        env:
+          VERSION: ${{ needs.platforms.outputs.version }}
+        run: sh .github/scripts/select-clients.sh "$VERSION"
       - uses: actions/upload-artifact@v7
         if: inputs.release_tag != ''
         with:
           name: npm-package-main
-          path: "*.tgz"
+          path: "clients/*.tgz"
           if-no-files-found: error
   native-package:
     if: inputs.runtime_version != '' || needs.platforms.outputs.native == 'true'
@@ -208,7 +216,7 @@ jobs:
         run: |-
           elf=$(mktemp)
           trap 'rm -f "$elf"' EXIT
-          tar -xOf "tlaplus-mcp-tlaplus-mcp-$PLATFORM-"[0-9]*.tgz package/tlaplus-server > "$elf"
+          tar -xOf "tlaplus-plugin-runtime.$PLATFORM-"[0-9]*.tgz package/tlaplus-server > "$elf"
           getconf GNU_LIBC_VERSION | sed 's/^/Runner libc: /'
           readelf -lW "$elf"
           readelf -dW "$elf"
@@ -253,7 +261,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: npm-package-${{ matrix.platform }}
-          path: tlaplus-mcp-tlaplus-mcp-${{ matrix.platform }}-*.tgz
+          path: |-
+            tlaplus-plugin-runtime.${{ matrix.platform }}-*.tgz
+            tlaplus-plugin-runtime-*.tgz
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
