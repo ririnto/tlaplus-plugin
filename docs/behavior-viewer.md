@@ -3,22 +3,13 @@
 ## Open the viewer offline
 
 From a checkout, open [`src/main/resources/viewer/behavior.html`](../src/main/resources/viewer/behavior.html) as a local file in your browser.
-In an npm project with a native package that includes the viewer, use the executable in `node_modules/@tlaplus-mcp/tlaplus-mcp-<platform>/`.
-Replace `<platform>` with the suffix of the installed platform package.
-Use `tlaplus-server.exe` on Windows and `tlaplus-server` on other platforms.
-
-On macOS ARM64, run this command.
+In a project with the npm package installed, export the viewer with the MCP command.
 
 ```sh
-node_modules/@tlaplus-mcp/tlaplus-mcp-darwin-arm64/tlaplus-server --behavior-viewer > behavior.html
+npm exec --offline -- tlaplus-mcp --behavior-viewer > behavior.html
 ```
 
 Open the exported `behavior.html` as a local file in your browser.
-
-> [!IMPORTANT]
->
-> Pass the viewer flag directly to the platform binary.
-> The `tlaplus-mcp` npm command starts the MCP server without forwarding the flag.
 
 ## Load a saved TLC result
 

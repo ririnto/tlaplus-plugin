@@ -111,7 +111,6 @@
     }
   ],
   "resources": [
-    { "glob": "knowledgebase/**" },
     { "glob": "tla2sany/StandardModules/*.tla" },
     { "glob": "tlc2/value/impl/SubsetValue.tla" }
   ]

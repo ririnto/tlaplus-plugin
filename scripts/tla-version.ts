@@ -10,3 +10,5 @@ if (version === undefined) {
 export const tlaVersion = version;
 
 export const tlaDistTag = `tlaplus-${tlaVersion}`;
+
+export const runtimeVersion = `${tlaVersion}-2026.12.15.1`;

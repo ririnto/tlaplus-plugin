@@ -43,42 +43,35 @@ class InstalledPackageIT : FunSpec({
             val uri = "tlaplus://knowledge/tlc-config-files.md"
             val resources = client.call("resources/list").path("resources")
             resources.values().map { it.path("uri").asString() } shouldContain uri
+            resources.values().map { it.path("uri").asString() } shouldNotContain VIEWER_URI
             val article = client.call("resources/read", mapOf("uri" to uri)).path("contents").get(0)
             article.path("uri").asString() shouldBe uri
             article.path("mimeType").asString() shouldBe "text/markdown"
-            val knowledge = client.consumer.resolve("node_modules/@tlaplus-mcp/tlaplus-mcp/dist/knowledgebase")
+            val knowledge = consumer.resolve("node_modules/@tlaplus-mcp/tlaplus-mcp/dist/knowledgebase")
             article.path("text").asString().shouldNotBeBlank()
             article.path("text").asString() shouldNotContain "\r"
+            article.path("text").asString() shouldBe knowledge.resolve("tlc-config-files.md").readText()
             Files.exists(knowledge.resolveSibling("runtimes")).shouldBeFalse()
         }
     }
 
-    test("the extracted executable starts alone and serves embedded content") {
-        withClient(Launch.STANDALONE) { client, directory ->
-            assertTlaToolsAdvertised(client.call("tools/list").path("tools"))
-            client.call("resources/list").path("resources").values().map { it.path("uri").asString() } shouldNotContain VIEWER_URI
-            val uri = "tlaplus://knowledge/tlc-config-files.md"
-            val article = client.call("resources/read", mapOf("uri" to uri)).path("contents").get(0)
-            article.path("text").asString().shouldNotBeBlank()
-            val parse = client.tool(SANY, mapOf("fileName" to models.resolve("Counter.tla").absolutePathString()))
-            success(parse).path("stdout").asString() shouldContain "Semantic processing of module Counter"
-            val output = directory.resolve("behavior.html")
-            val viewer = ProcessBuilder(directory.resolve(nativeName).toString(), "--behavior-viewer")
-                .directory(directory.toFile())
-                .redirectErrorStream(true)
-                .redirectOutput(output.toFile())
-                .apply { environment()["PATH"] = directory.toString() }
-                .start()
-            try {
-                viewer.outputStream.close()
-                viewer.waitFor(15, TimeUnit.SECONDS).shouldBeTrue()
-                viewer.exitValue() shouldBe 0
-                output.readText() shouldBe viewerHtml
-            } finally {
-                if (viewer.isAlive) {
-                    viewer.destroyForcibly().waitFor()
-                }
-            }
+    test("the extracted engine runs SANY without Node or Java on PATH") {
+        withTempDirectory { directory ->
+            val platform = checkNotNull(System.getProperty("consumer.platform"))
+            val engine = Files.copy(
+                consumer / "node_modules/@tlaplus-mcp/tlaplus-mcp-$platform/$nativeName",
+                directory / nativeName,
+                StandardCopyOption.COPY_ATTRIBUTES
+            )
+            val model = models.resolve("Counter.tla").absolutePathString()
+            runCommand(directory, directory, engine.toString(), "--tla-worker", "sany", "--tla-arguments", model)
+                .shouldContain("Semantic processing of module Counter")
+        }
+    }
+
+    test("the installed Node CLI exports the bundled behavior viewer") {
+        withTempDirectory { directory ->
+            runCommand(directory, node.parent, node.toString(), server.toString(), "--behavior-viewer") shouldBe viewerHtml
         }
     }
 
@@ -169,7 +162,9 @@ class InstalledPackageIT : FunSpec({
             val counter = Files.copy(models.resolve("Counter.tla"), moduleDirectory.resolve("Counter.tla"))
             val config = Files.copy(models.resolve("Counter.cfg"), moduleDirectory.resolve("Counter.cfg"))
             val options = mapOf("fileName" to counter.absolutePathString(), "cfgFile" to config.absolutePathString())
-            val parse = client.startTool(SANY, options + ("extraJavaOpts" to listOf("-invalid")))
+            val parse = client.startTool(SANY, options + mapOf(
+                "cfgFile" to null, "extraJavaOpts" to listOf("-invalid"), "unknown" to true
+            ))
             val check = client.startTool(CHECK, options + ("extraJavaOpts" to listOf("-Xmx256m")))
             val smoke = client.startTool(SMOKE, options)
             val explore = client.startTool(EXPLORE, options + ("behaviorLength" to 5))
@@ -177,9 +172,6 @@ class InstalledPackageIT : FunSpec({
             success(client.result(check)).path("stdout").asString() shouldContain "states generated"
             success(client.result(smoke)).path("stdout").asString() shouldContain "Running Random Simulation"
             success(client.result(explore), hasBehavior = true).path("behavior").asString() shouldContain "STATE_1 == "
-            val callbackThreads = Regex("MCP tool (?<tool>\\S+) virtualThread=(?<virtual>true|false)")
-                .findAll(client.diagnostics()).map { it.groups["tool"].shouldNotBeNull().value to it.groups["virtual"].shouldNotBeNull().value }.toList()
-            callbackThreads.sortedBy { it.first } shouldBe listOf(SANY, CHECK, SMOKE, EXPLORE).sorted().map { it to "true" }
             val broken = client.tool(SANY, mapOf("fileName" to models.resolve("Broken.tla").absolutePathString()))
             val sanyFailure = execution(broken, failed = true)
             sanyFailure.path("stdout").asString() shouldContain "Parse Error"
@@ -193,11 +185,9 @@ class InstalledPackageIT : FunSpec({
             execution(client.tool(SANY, mapOf("fileName" to semanticFailure.absolutePathString())), failed = true)
                 .path("stdout").asString() shouldContain "Semantic errors:"
             execution(client.tool(SANY, mapOf("fileName" to counter.root.toString())), failed = true)
-            if (ToolInput.isWindows) {
+            if (isWindows) {
                 success(client.tool(SANY, mapOf("fileName" to counter.toString().drop(2))))
             }
-            errorText(client.tool(SANY, mapOf("fileName" to "Counter.tla"))) shouldBe
-                "MCP error -32602: Input validation error: Invalid arguments for tool $SANY: Must be an absolute path at fileName"
             val missing = directory.resolve("Missing.tla").absolutePathString()
             errorText(client.tool(CHECK, options + ("fileName" to missing))) shouldBe
                 "ENOENT: no such file or directory, access '$missing'"
@@ -212,6 +202,31 @@ class InstalledPackageIT : FunSpec({
                         "Explore owns this option: $spelling"
                 }
             }
+        }
+    }
+
+    test("tool calls report missing, relative and invalid arguments") {
+        withClient { client, directory ->
+            errorText(client.tool(SANY, emptyMap())) shouldBe
+                "MCP error -32602: Input validation error: Invalid arguments for tool $SANY: " +
+                "Invalid input: expected string, received undefined at fileName"
+            errorText(client.tool(SANY, mapOf("fileName" to "Counter.tla"))) shouldBe
+                "MCP error -32602: Input validation error: Invalid arguments for tool $SANY: Must be an absolute path at fileName"
+            errorText(client.tool(CHECK, mapOf("fileName" to "Counter.tla", "extraOpts" to listOf(0, false)))) shouldBe
+                "MCP error -32602: Input validation error: Invalid arguments for tool $CHECK: " +
+                "Must be an absolute path at fileName\nInvalid input: expected string, received number at extraOpts[0]\n" +
+                "Invalid input: expected string, received boolean at extraOpts[1]"
+            errorText(client.tool(EXPLORE, mapOf("fileName" to null, "extraJavaOpts" to "bad", "behaviorLength" to 1.5))) shouldBe
+                "MCP error -32602: Input validation error: Invalid arguments for tool $EXPLORE: " +
+                "Invalid input: expected string, received undefined at fileName\n" +
+                "Invalid input: expected array, received string at extraJavaOpts\n" +
+                "Invalid input: expected int, received number at behaviorLength"
+            val missing = directory.resolve("Missing.tla").absolutePathString()
+            errorText(client.tool(EXPLORE, mapOf("fileName" to missing, "behaviorLength" to 0))) shouldBe
+                "MCP error -32602: Input validation error: Invalid arguments for tool $EXPLORE: " +
+                "Too small: expected number to be >0 at behaviorLength"
+            errorText(client.tool(EXPLORE, mapOf("fileName" to missing, "behaviorLength" to 2_147_483_647))) shouldBe
+                "ENOENT: no such file or directory, access '$missing'"
         }
     }
 
@@ -231,7 +246,7 @@ class InstalledPackageIT : FunSpec({
             val options = mapOf("fileName" to model.absolutePathString(), "cfgFile" to config.absolutePathString())
             val traces = listOf(1, 3, 7).associateWith { requested ->
                 client.startTool(EXPLORE, options + ("behaviorLength" to requested))
-            }
+            } + (100 to client.startTool(EXPLORE, options))
             for ((requested, id) in traces) {
                 val behavior = success(client.result(id), hasBehavior = true).path("behavior").asString()
                 state.findAll(behavior).map { it.groups["number"].shouldNotBeNull().value.toInt() }.toList() shouldBe (1..requested).toList()
@@ -256,7 +271,7 @@ class InstalledPackageIT : FunSpec({
                 "fileName" to models.resolve("DepthProbe.tla").absolutePathString(),
                 "cfgFile" to models.resolve("DepthProbe.cfg").absolutePathString()
             )
-            val transitions = success(client.tool(SMOKE, probe)).path("stdout").asString()
+            val transitions = success(client.tool(SMOKE, probe + ("behaviorLength" to 7))).path("stdout").asString()
             depth.findAll(transitions).map { it.groups["number"].shouldNotBeNull().value.toInt() }.toList() shouldBe (1..100).toList()
         }
     }
@@ -301,10 +316,13 @@ class InstalledPackageIT : FunSpec({
     test("cancelling in-flight TLC cleans up its worker and keeps the connection usable") {
         withClient { client, _ ->
             val id = client.startTool(EXPLORE, probe)
-            client.awaitModuleExtraction()
+            val worker = client.awaitWorker()
             val concurrent = client.startTool(SANY, probe)
             client.notify("notifications/cancelled", mapOf("requestId" to id, "reason" to "test cancellation"))
-            eventually(15.seconds) { client.requestDirectories().shouldBeEmpty() }
+            eventually(15.seconds) {
+                worker.isAlive.shouldBeFalse()
+                client.requestDirectories().shouldBeEmpty()
+            }
             success(client.result(concurrent))
             success(client.tool(SANY, probe))
             client.sawResponse(id).shouldBeFalse()
@@ -314,8 +332,9 @@ class InstalledPackageIT : FunSpec({
     test("closing stdin terminates active TLC and removes its files") {
         withClient { client, _ ->
             client.startTool(EXPLORE, probe)
-            client.awaitModuleExtraction()
+            val worker = client.awaitWorker()
             client.disconnect()
+            worker.isAlive.shouldBeFalse()
             client.requestDirectories().shouldBeEmpty()
         }
     }
@@ -328,7 +347,11 @@ class InstalledPackageIT : FunSpec({
         const val EXPLORE: String = "tlaplus_mcp_tlc_explore"
         const val VIEWER: String = "tlaplus_mcp_behavior_viewer"
         const val VIEWER_URI: String = "ui://tlaplus/behavior-viewer"
-        val nativeName: String = when (ToolInput.isWindows) {
+        val isWindows: Boolean = System.getProperty("os.name").startsWith("Windows")
+        val consumer: Path get() = Path(checkNotNull(System.getProperty("consumer.directory")))
+        val node: Path get() = Path(checkNotNull(System.getProperty("consumer.node")))
+        val server: Path get() = consumer / "node_modules/@tlaplus-mcp/tlaplus-mcp/dist/server.mjs"
+        val nativeName: String = when (isWindows) {
             true -> "tlaplus-server.exe"
             false -> "tlaplus-server"
         }
@@ -383,25 +406,61 @@ class InstalledPackageIT : FunSpec({
         }
 
         private suspend fun withClient(
-            launch: Launch = Launch.WRAPPER,
+            launch: Launch = Launch.DIRECT,
             protocolVersion: String = "2025-11-25",
             viewerEnabled: Boolean = false,
             action: suspend (WireClient, Path) -> Unit
         ) {
-            val root = createTempDirectory("tlaplus-wire-")
-            try {
+            withTempDirectory { root ->
                 WireClient(root, launch, viewerEnabled).use { client ->
                     client.initialize(protocolVersion)
                     action(client, root)
                 }
+            }
+        }
+
+        private suspend fun withTempDirectory(action: suspend (Path) -> Unit) {
+            val root = createTempDirectory("tlaplus-consumer-")
+            try {
+                action(root)
             } finally {
                 root.toFile().deleteRecursively()
+            }
+        }
+
+        private fun ProcessBuilder.withoutJava(path: Path): ProcessBuilder = apply {
+            environment().keys.removeIf { key ->
+                key.equals("PATH", ignoreCase = true) || key.startsWith("JAVA_HOME", ignoreCase = true) ||
+                    key.equals("JDK_HOME", ignoreCase = true) || key.equals("JRE_HOME", ignoreCase = true)
+            }
+            environment()["PATH"] = path.toString()
+        }
+
+        private fun runCommand(directory: Path, path: Path, vararg command: String): String {
+            val stdout = directory / "stdout"
+            val stderr = directory / "stderr"
+            val process = ProcessBuilder(*command)
+                .directory(directory.toFile())
+                .withoutJava(path)
+                .redirectOutput(stdout.toFile())
+                .redirectError(stderr.toFile())
+                .start()
+            try {
+                process.outputStream.close()
+                check(process.waitFor(15, TimeUnit.SECONDS)) { "${command.first()} did not exit. Diagnostics: ${stderr.readText()}" }
+                check(process.exitValue() == 0) {
+                    "${command.first()} exited with ${process.exitValue()}. Output: ${stdout.readText()}\n${stderr.readText()}"
+                }
+                return stdout.readText()
+            } finally {
+                if (process.isAlive) {
+                    process.destroyForcibly().waitFor()
+                }
             }
         }
     }
 
     private class WireClient(root: Path, launch: Launch, viewerEnabled: Boolean) : AutoCloseable {
-        val consumer: Path = Path(checkNotNull(System.getProperty("consumer.directory")))
         private val stderr: Path = root / "stderr"
         private val runtime: Path = Files.createDirectory(root / "runtime")
         private val events: LinkedBlockingQueue<Result<JsonNode>> = LinkedBlockingQueue()
@@ -412,50 +471,28 @@ class InstalledPackageIT : FunSpec({
         private var sequence: Int = 0
 
         init {
-            val node = checkNotNull(System.getProperty("consumer.node"))
             val command = when (launch) {
                 Launch.NPM -> listOf(
-                    node,
+                    node.toString(),
                     Path(checkNotNull(System.getProperty("consumer.npm"))).parent.resolve("npx-cli.js").toString(),
                     "--offline",
                     "@tlaplus-mcp/tlaplus-mcp"
                 )
 
-                Launch.WRAPPER -> listOf(node, (consumer / "node_modules/@tlaplus-mcp/tlaplus-mcp/dist/server.mjs").toString())
-
-                Launch.STANDALONE -> {
-                    val platform = checkNotNull(System.getProperty("consumer.platform"))
-                    listOf(
-                        Files.copy(
-                            consumer / "node_modules/@tlaplus-mcp/tlaplus-mcp-$platform/$nativeName",
-                            root / nativeName,
-                            StandardCopyOption.COPY_ATTRIBUTES
-                        ).toString(),
-                        "-Djava.io.tmpdir=$runtime"
-                    )
-                }
+                Launch.DIRECT -> listOf(node.toString(), server.toString())
             }
             val builder = ProcessBuilder(command)
-                .directory(if (launch == Launch.STANDALONE) { root.toFile() } else { consumer.toFile() })
+                .directory(consumer.toFile())
+                .withoutJava(node.parent)
                 .redirectError(stderr.toFile())
             val environment = builder.environment()
-            environment.keys.removeIf { key ->
-                key.equals("PATH", ignoreCase = true) || key.startsWith("JAVA_HOME", ignoreCase = true) ||
-                    key.equals("JDK_HOME", ignoreCase = true) || key.equals("JRE_HOME", ignoreCase = true)
-            }
-            environment["PATH"] = when (launch) {
-                Launch.STANDALONE -> runtime.toString()
-                else -> Path(node).parent.toString()
-            }
             environment["TLAPLUS_BEHAVIOR_VIEWER"] = if (viewerEnabled) { "1" } else { "0" }
-            if (launch == Launch.NPM && !ToolInput.isWindows) {
+            if (launch == Launch.NPM && !isWindows) {
                 environment["npm_config_script_shell"] = "/bin/sh"
             }
             for (name in listOf("TMPDIR", "TEMP", "TMP")) {
                 environment[name] = runtime.toString()
             }
-            environment["SPRING_MAIN_BANNER_MODE"] = "console"
-            environment["LOGGING_LEVEL_IO_GITHUB_RIRINTO_TLAPLUS"] = "DEBUG"
             process = builder.start()
             writer = process.outputWriter(Charsets.UTF_8)
             reader = Thread.startVirtualThread {
@@ -506,19 +543,18 @@ class InstalledPackageIT : FunSpec({
             notify("notifications/initialized", emptyMap())
         }
 
-        suspend fun awaitModuleExtraction() {
+        suspend fun awaitWorker(): ProcessHandle =
             eventually(15.seconds) {
-                requestDirectories().any { directory ->
-                    Files.walk(directory, 2).use { paths -> paths.anyMatch { it.fileName.toString() == "Naturals.tla" } }
-                }.shouldBeTrue()
+                process.descendants().use { children ->
+                    children.filter { child ->
+                        child.info().command().map { Path(it).fileName.toString() == nativeName }.orElse(false)
+                    }.findFirst().orElse(null)
+                }.shouldNotBeNull()
             }
-        }
 
         fun requestDirectories(): List<Path> = Files.list(runtime).use { paths ->
             paths.filter { path -> path.fileName.toString().startsWith("tlaplus-plugin-") }.toList()
         }
-
-        fun diagnostics(): String = stderr.readText()
 
         fun startTool(tool: String, arguments: Map<String, Any?>): String =
             send("tools/call", mapOf("name" to tool, "arguments" to arguments))
@@ -599,5 +635,5 @@ class InstalledPackageIT : FunSpec({
         }
     }
 
-    private enum class Launch { NPM, WRAPPER, STANDALONE }
+    private enum class Launch { NPM, DIRECT }
 }

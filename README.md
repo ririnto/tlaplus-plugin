@@ -1,7 +1,8 @@
 # TLA+ plugin
 
 Run SANY and TLC from an MCP client without opening an editor.
-The npm package includes a native Spring AI stdio server with the official TLA+ tools and the TLA+ knowledge base from the VS Code extension.
+The Node.js MCP server includes the TLA+ knowledge base, skills, and behavior viewer.
+It starts a native SANY or TLC process for each verification request.
 
 To check a model, call [`tlaplus_mcp_tlc_check`](#tools-and-references) in your MCP client.
 To verify local package changes, [test the package](#test-the-package) from a checkout.
@@ -10,7 +11,7 @@ To verify local package changes, [test the package](#test-the-package) from a ch
 
 Install Node.js 24 or later.
 Install `@tlaplus-mcp/tlaplus-mcp` to get the latest release from npm.
-The package pulls the native server binary for the current platform through `optionalDependencies`.
+The package installs the native engine for the current platform through `optionalDependencies`.
 
 The package supports these platforms.
 
@@ -67,14 +68,8 @@ For Cursor, add the server to `~/.cursor/mcp.json`.
 ```
 
 Use the same command and arguments in other stdio MCP clients.
-In an npm project, you can also launch the server in either of these ways.
-
-- Set `command` to `node` and pass `node_modules/@tlaplus-mcp/tlaplus-mcp/dist/server.mjs` as its argument.
-- Run the binary in `node_modules/@tlaplus-mcp/tlaplus-mcp-<platform>/`.
-  Replace `<platform>` with the suffix of the installed platform package.
-  Use `tlaplus-server.exe` on Windows and `tlaplus-server` on other platforms.
-
-The executable includes the TLA+ standard modules and the knowledge base.
+To launch the installed MCP server directly, run `node node_modules/@tlaplus-mcp/tlaplus-mcp/dist/server.mjs`.
+The platform executable runs the TLA+ tools and includes the standard modules.
 The server writes JSON-RPC to stdout and its own diagnostics to stderr.
 
 > [!CAUTION]
@@ -159,7 +154,9 @@ The package works offline after installation.
 
 Run `npm run pack` from the checkout root to build and save both tarballs.
 The build writes the main package to `npm/main/` and the current platform package to `npm/platform/`.
-The main package pins all seven native packages to its own version.
+Use `npm run build` to rebuild only the MCP server and its resources.
+Use `npm run build:runtime` to compile the engine for the current platform.
+The main package pins all seven platform packages to the exact runtime version in [tla-version.ts](scripts/tla-version.ts).
 The private workspace keeps the development catalog out of both tarballs.
 
 Use `YYYY.M.D-seq` for the plugin version, Git tag, and GitHub release.
@@ -176,4 +173,3 @@ Follow the [npm release procedure](docs/npm-release.md) to resume a partial run,
 - [AgentSkills](https://github.com/tlaplus/AgentSkills)
 - [VS Code extension](https://github.com/tlaplus/vscode-tlaplus)
 - [TLA+ tools](https://github.com/tlaplus/tlaplus)
-- [Spring AI MCP Server Boot Starter](https://docs.spring.io/spring-ai/reference/api/mcp/mcp-server-boot-starter-docs.html)
