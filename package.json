@@ -1,6 +1,6 @@
 {
   "name": "tlaplus-plugin",
-  "version": "1.8.0-2026.12.16.4",
+  "version": "1.8.0-2026.12.20.1",
   "description": "Parse TLA+ specifications, check models with TLC, and read TLA+ modeling guidance.",
   "license": "MIT",
   "author": "ririnto",
