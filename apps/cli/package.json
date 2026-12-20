@@ -9,7 +9,9 @@
     "url": "git+https://github.com/ririnto/tlaplus-plugin.git"
   },
   "bin": {
-    "tlaplus": "dist/cli.mjs"
+    "sany": "dist/sany.mjs",
+    "tlaplus": "dist/cli.mjs",
+    "tlc": "dist/tlc.mjs"
   },
   "files": [
     "dist/"

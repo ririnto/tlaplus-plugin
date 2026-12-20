@@ -102,7 +102,7 @@ Use `--config <file>` for TLC commands and `--depth <number>` for `smoke` or `ex
 Pass extra TLC arguments after `--`.
 With `--json`, the command prints the `Execution` result defined in [`src/runner.ts`](src/runner.ts).
 
-Run the raw `tlc` and `sany` commands installed with the CLI, or install `@tlaplus-plugin/runtime` for those commands and its Node API, which exports `resolveEngine` and `runTool`.
+Run the raw `tlc` and `sany` commands installed with `@tlaplus-plugin/cli`, or install `@tlaplus-plugin/runtime` for those commands and its Node API, which exports `resolveEngine` and `runTool`.
 The CLI and MCP use the same exact runtime version.
 If installation succeeds but the engine is missing, check whether your package manager omitted optional dependencies.
 

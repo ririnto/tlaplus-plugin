@@ -106,10 +106,14 @@ const buildCli = async () => {
     outdir,
     entryPoints: {
       cli: "apps/cli/src/bin.ts",
-      command: "apps/cli/src/command.ts"
+      command: "apps/cli/src/command.ts",
+      tlc: "src/tlc.ts",
+      sany: "src/sany.ts"
     }
   });
   await chmod(path.join(outdir, "cli.mjs"), 0o755);
+  await chmod(path.join(outdir, "tlc.mjs"), 0o755);
+  await chmod(path.join(outdir, "sany.mjs"), 0o755);
   await install(outdir, "apps/cli/dist");
 };
 

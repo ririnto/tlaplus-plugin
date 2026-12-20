@@ -24,7 +24,9 @@ select(length == 1) | .[0]
             and keys == ["@tlaplus-plugin/cli", "@tlaplus-plugin/mcp"]
             and all(.[]; type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]{4}\\.[0-9]+\\.[0-9]+\\.[0-9]+$")))
         else .optionalDependencies == null and .dependencies == {($runtime):($version | split("-")[0])}
-          and (if $name == "@tlaplus-plugin/cli" then .bin == {tlaplus:"dist/cli.mjs"}
+          and (if $name == "@tlaplus-plugin/cli" then
+              (.bin == {tlaplus:"dist/cli.mjs",tlc:"dist/tlc.mjs",sany:"dist/sany.mjs"}
+                or .bin == {tlaplus:"dist/cli.mjs"})
             else $name == "@tlaplus-plugin/mcp" and .bin == {"tlaplus-mcp":"dist/server.mjs"} end)
         end)
       end))

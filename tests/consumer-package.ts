@@ -239,7 +239,11 @@ try {
   assert.deepEqual(cli.dependencies, { [packageName]: tlaVersion });
   assert.equal(runtime.version, tlaVersion);
   assert.deepEqual(runtime.bin, { tlc: "dist/tlc.mjs", sany: "dist/sany.mjs" });
-  assert.deepEqual(cli.bin, { tlaplus: "dist/cli.mjs" });
+  assert.deepEqual(cli.bin, {
+    tlaplus: "dist/cli.mjs",
+    tlc: "dist/tlc.mjs",
+    sany: "dist/sany.mjs"
+  });
   assert.deepEqual(main.bin, { "tlaplus-mcp": "dist/server.mjs" });
   assert.deepEqual(
     runtime.optionalDependencies,
@@ -398,6 +402,10 @@ try {
   ] as const) {
     for (const entry of [
       path.join(runtimeDist, `${command}.mjs`),
+      path.join(
+        consumer,
+        `node_modules/@tlaplus-plugin/cli/dist/${command}.mjs`
+      ),
       ...(process.platform === "win32"
         ? []
         : [path.join(consumer, "node_modules/.bin", command)])
