@@ -4,12 +4,8 @@ import { parseArgs } from "node:util";
 
 import { resolveEngine, runTool } from "#runtime";
 
-import { launch } from "../../../src/worker.ts";
-
 const usage = `Usage: tlaplus parse <file> [--json]
        tlaplus <check|smoke|explore> <file> [--config <file>] [--depth <number>] [--json] [--java-option=<arg>] [-- <TLC options...>]
-       tlaplus tlc [<TLC arguments...>]
-       tlaplus sany [<SANY arguments...>]
 
 Use --depth with smoke or explore.
 Repeat --java-option for each Java option, e.g. --java-option=-Xmx256m.`;
@@ -119,20 +115,7 @@ const main = async () => {
 export const runCli = async () => {
   try {
     const command = process.argv.at(2);
-    if (command === "tlc" || command === "sany") {
-      process.argv.splice(2, 1);
-      launch(command);
-    } else if (command === "mcp") {
-      try {
-        import.meta.resolve("@tlaplus-plugin/mcp/command");
-      } catch {
-        throw new Error(
-          "Install tlaplus-plugin or @tlaplus-plugin/mcp to run the MCP server."
-        );
-      }
-      const { runMcp } = await import("@tlaplus-plugin/mcp/command");
-      runMcp(process.argv[3]);
-    } else if (command === "--help" || command === "-h") {
+    if (command === "--help" || command === "-h") {
       console.log(usage);
     } else {
       await main();

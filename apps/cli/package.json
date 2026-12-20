@@ -9,28 +9,24 @@
     "url": "git+https://github.com/ririnto/tlaplus-plugin.git"
   },
   "bin": {
-    "tlaplus": "dist/cli.mjs"
+    "sany": "dist/sany.mjs",
+    "tlaplus": "dist/cli.mjs",
+    "tlc": "dist/tlc.mjs"
   },
   "files": [
     "dist/"
   ],
   "type": "module",
   "exports": {
-    "./command": "./dist/command.mjs"
+    "./command": "./dist/command.mjs",
+    "./tlc": "./dist/tlc.mjs",
+    "./sany": "./dist/sany.mjs"
   },
   "publishConfig": {
     "access": "public"
   },
   "dependencies": {
     "@tlaplus-plugin/runtime": "workspace:*"
-  },
-  "peerDependencies": {
-    "@tlaplus-plugin/mcp": ">=1.8.0-0 <2"
-  },
-  "peerDependenciesMeta": {
-    "@tlaplus-plugin/mcp": {
-      "optional": true
-    }
   },
   "engines": {
     "node": ">=24"

@@ -239,7 +239,11 @@ try {
   assert.deepEqual(cli.dependencies, { [packageName]: tlaVersion });
   assert.equal(runtime.version, tlaVersion);
   assert.deepEqual(runtime.bin, { tlc: "dist/tlc.mjs", sany: "dist/sany.mjs" });
-  assert.deepEqual(cli.bin, { tlaplus: "dist/cli.mjs" });
+  assert.deepEqual(cli.bin, {
+    tlaplus: "dist/cli.mjs",
+    tlc: "dist/tlc.mjs",
+    sany: "dist/sany.mjs"
+  });
   assert.deepEqual(main.bin, { "tlaplus-mcp": "dist/server.mjs" });
   assert.deepEqual(
     runtime.optionalDependencies,
@@ -276,18 +280,18 @@ try {
       "@tlaplus-plugin/cli": cli.version,
       "@tlaplus-plugin/mcp": main.version
     });
+    assert.deepEqual(top.bin, {
+      tlaplus: "dist/plugin.mjs",
+      tlc: "dist/tlc.mjs",
+      sany: "dist/sany.mjs",
+      "tlaplus-mcp": "dist/server.mjs"
+    });
     await checkMcp(
       node,
-      path.join(
-        consumer,
-        process.platform === "win32"
-          ? "node_modules/tlaplus-plugin/dist/plugin.mjs"
-          : "node_modules/.bin/tlaplus"
-      ),
+      path.join(consumer, "node_modules/tlaplus-plugin/dist/server.mjs"),
       consumer,
       model,
-      main.version,
-      ["mcp"]
+      main.version
     );
   }
   const cliEntry = path.join(
@@ -398,10 +402,24 @@ try {
     ...help
   ] as const) {
     for (const entry of [
-      [path.join(runtimeDist, `${command}.mjs`)],
-      [cliEntry, command]
+      path.join(runtimeDist, `${command}.mjs`),
+      path.join(
+        consumer,
+        `node_modules/@tlaplus-plugin/cli/dist/${command}.mjs`
+      ),
+      ...(rootTarball === undefined
+        ? []
+        : [
+            path.join(
+              consumer,
+              `node_modules/tlaplus-plugin/dist/${command}.mjs`
+            )
+          ]),
+      ...(process.platform === "win32"
+        ? []
+        : [path.join(consumer, "node_modules/.bin", command)])
     ]) {
-      const result = spawnSync(node, [...entry, ...args], {
+      const result = spawnSync(node, [entry, ...args], {
         cwd: consumer,
         env,
         encoding: "utf-8",

@@ -10,7 +10,9 @@
     "paths": {
       "#runtime": ["./src/runtime.ts"],
       "@tlaplus-plugin/cli/command": ["./apps/cli/src/command.ts"],
-      "@tlaplus-plugin/mcp/command": ["./apps/mcp/src/launcher.ts"]
+      "@tlaplus-plugin/cli/tlc": ["./src/tlc.ts"],
+      "@tlaplus-plugin/cli/sany": ["./src/sany.ts"],
+      "@tlaplus-plugin/mcp/server": ["./apps/mcp/src/bin.ts"]
     },
     "noUncheckedIndexedAccess": false,
     "noImplicitOverride": false

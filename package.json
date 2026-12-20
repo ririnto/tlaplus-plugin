@@ -9,7 +9,10 @@
     "url": "git+https://github.com/ririnto/tlaplus-plugin.git"
   },
   "bin": {
-    "tlaplus": "dist/plugin.mjs"
+    "sany": "dist/sany.mjs",
+    "tlaplus": "dist/plugin.mjs",
+    "tlaplus-mcp": "dist/server.mjs",
+    "tlc": "dist/tlc.mjs"
   },
   "workspaces": {
     "packages": [
@@ -40,7 +43,7 @@
     }
   },
   "files": [
-    "dist/plugin.mjs"
+    "dist/"
   ],
   "type": "module",
   "publishConfig": {

@@ -336,13 +336,7 @@ try {
     ].map(async (modern) => {
       const child = spawn(
         process.execPath,
-        [
-          npm,
-          "exec",
-          "--offline",
-          "--",
-          ...(modern ? ["tlaplus", "mcp"] : ["tlaplus-mcp"])
-        ],
+        [npm, "exec", "--offline", "--", "tlaplus-mcp"],
         {
           cwd: work,
           env,

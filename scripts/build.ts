@@ -39,7 +39,7 @@ const javascript = {
 const client = {
   ...javascript,
   alias: { "#runtime": "@tlaplus-plugin/runtime" },
-  external: ["@tlaplus-plugin/runtime", "@tlaplus-plugin/mcp/command"]
+  external: ["@tlaplus-plugin/runtime"]
 };
 const install = async (directory: string, target: string) => {
   const destination = path.join(root, target);
@@ -106,10 +106,14 @@ const buildCli = async () => {
     outdir,
     entryPoints: {
       cli: "apps/cli/src/bin.ts",
-      command: "apps/cli/src/command.ts"
+      command: "apps/cli/src/command.ts",
+      tlc: "src/tlc.ts",
+      sany: "src/sany.ts"
     }
   });
   await chmod(path.join(outdir, "cli.mjs"), 0o755);
+  await chmod(path.join(outdir, "tlc.mjs"), 0o755);
+  await chmod(path.join(outdir, "sany.mjs"), 0o755);
   await install(outdir, "apps/cli/dist");
 };
 
@@ -151,8 +155,7 @@ const buildMcp = async () => {
     splitting: true,
     outdir,
     entryPoints: {
-      server: "apps/mcp/src/bin.ts",
-      command: "apps/mcp/src/launcher.ts"
+      server: "apps/mcp/src/bin.ts"
     }
   });
   await chmod(path.join(outdir, "server.mjs"), 0o755);
@@ -163,13 +166,19 @@ const buildRoot = async () => {
   const outdir = path.join(stage, "root");
   await build({
     ...javascript,
-    external: ["@tlaplus-plugin/cli/command"],
+    external: ["@tlaplus-plugin/cli/*", "@tlaplus-plugin/mcp/*"],
     outdir,
     entryPoints: {
-      plugin: "src/plugin.ts"
+      plugin: "src/plugin.ts",
+      tlc: "src/plugin-tlc.ts",
+      sany: "src/plugin-sany.ts",
+      server: "src/plugin-server.ts"
     }
   });
   await chmod(path.join(outdir, "plugin.mjs"), 0o755);
+  await chmod(path.join(outdir, "tlc.mjs"), 0o755);
+  await chmod(path.join(outdir, "sany.mjs"), 0o755);
+  await chmod(path.join(outdir, "server.mjs"), 0o755);
   await install(outdir, "dist");
 };
 
