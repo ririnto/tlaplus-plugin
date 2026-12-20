@@ -216,6 +216,17 @@ try {
         (entry.name === "LICENSE" || entry.name.endsWith(".md"))
     )
   );
+  await Promise.all(
+    [
+      "tlaplus-add-variable",
+      "tlaplus-from-source",
+      "tlaplus-split-action"
+    ].flatMap((name) =>
+      ["SKILL.md", "LICENSE"].map(async (file) => {
+        await access(path.join(dist, "skills", name, file));
+      })
+    )
+  );
   const nativePackage = path.join(
     consumer,
     `node_modules/${packageName}.${platform}`
