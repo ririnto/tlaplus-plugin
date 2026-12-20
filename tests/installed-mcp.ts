@@ -76,6 +76,16 @@ export const checkMcp = async (
       tools.map(async (tool) => {
         assert.deepEqual(tool.inputSchema.required, ["fileName"]);
         assert.equal(tool.outputSchema?.type, "object");
+        assert.match(
+          JSON.stringify(tool.inputSchema.properties?.fileName),
+          /absolute path/iu
+        );
+        if (tool.name !== "tlaplus_mcp_sany_parse") {
+          assert.match(
+            JSON.stringify(tool.inputSchema.properties?.cfgFile),
+            /absolute path/iu
+          );
+        }
         const invalid = await client.callTool({
           name: tool.name,
           arguments: { fileName: "relative.tla" }
