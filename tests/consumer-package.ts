@@ -281,13 +281,12 @@ try {
       path.join(
         consumer,
         process.platform === "win32"
-          ? "node_modules/tlaplus-plugin/dist/plugin.mjs"
-          : "node_modules/.bin/tlaplus"
+          ? "node_modules/@tlaplus-plugin/mcp/dist/server.mjs"
+          : "node_modules/.bin/tlaplus-mcp"
       ),
       consumer,
       model,
-      main.version,
-      ["mcp"]
+      main.version
     );
   }
   const cliEntry = path.join(
@@ -398,10 +397,12 @@ try {
     ...help
   ] as const) {
     for (const entry of [
-      [path.join(runtimeDist, `${command}.mjs`)],
-      [cliEntry, command]
+      path.join(runtimeDist, `${command}.mjs`),
+      ...(process.platform === "win32"
+        ? []
+        : [path.join(consumer, "node_modules/.bin", command)])
     ]) {
-      const result = spawnSync(node, [...entry, ...args], {
+      const result = spawnSync(node, [entry, ...args], {
         cwd: consumer,
         env,
         encoding: "utf-8",

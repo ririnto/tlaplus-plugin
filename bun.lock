@@ -38,12 +38,6 @@
       "dependencies": {
         "@tlaplus-plugin/runtime": "workspace:*",
       },
-      "peerDependencies": {
-        "@tlaplus-plugin/mcp": ">=1.8.0-0 <2",
-      },
-      "optionalPeers": [
-        "@tlaplus-plugin/mcp",
-      ],
     },
     "apps/mcp": {
       "name": "@tlaplus-plugin/mcp",

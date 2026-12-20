@@ -39,7 +39,7 @@ const javascript = {
 const client = {
   ...javascript,
   alias: { "#runtime": "@tlaplus-plugin/runtime" },
-  external: ["@tlaplus-plugin/runtime", "@tlaplus-plugin/mcp/command"]
+  external: ["@tlaplus-plugin/runtime"]
 };
 const install = async (directory: string, target: string) => {
   const destination = path.join(root, target);
@@ -151,8 +151,7 @@ const buildMcp = async () => {
     splitting: true,
     outdir,
     entryPoints: {
-      server: "apps/mcp/src/bin.ts",
-      command: "apps/mcp/src/launcher.ts"
+      server: "apps/mcp/src/bin.ts"
     }
   });
   await chmod(path.join(outdir, "server.mjs"), 0o755);

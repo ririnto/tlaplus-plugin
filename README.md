@@ -15,13 +15,7 @@ Keep optional dependencies enabled so npm can install the native engine for your
 
 Install `tlaplus-plugin` for both the CLI and MCP server.
 
-```sh
-npx tlaplus-plugin mcp
-```
-
-Use `tlaplus mcp` after installation or install the standalone MCP package.
-An older directly installed `@tlaplus-plugin/cli` can still provide the shared `tlaplus` command.
-In that project, use `node node_modules/tlaplus-plugin/dist/plugin.mjs mcp` to invoke the integrated entry point directly.
+Run the server with `tlaplus-mcp` after installation, or install the standalone MCP package.
 
 ```sh
 npm install @tlaplus-plugin/mcp
@@ -108,7 +102,7 @@ Use `--config <file>` for TLC commands and `--depth <number>` for `smoke` or `ex
 Pass extra TLC arguments after `--`.
 With `--json`, the command prints the `Execution` result defined in [`src/runner.ts`](src/runner.ts).
 
-Install `@tlaplus-plugin/runtime` for the raw `tlc` and `sany` commands or its Node API, which exports `resolveEngine` and `runTool`.
+Run the raw `tlc` and `sany` commands installed with the CLI, or install `@tlaplus-plugin/runtime` for those commands and its Node API, which exports `resolveEngine` and `runTool`.
 The CLI and MCP use the same exact runtime version.
 If installation succeeds but the engine is missing, check whether your package manager omitted optional dependencies.
 

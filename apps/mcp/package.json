@@ -15,9 +15,6 @@
     "dist/"
   ],
   "type": "module",
-  "exports": {
-    "./command": "./dist/command.mjs"
-  },
   "publishConfig": {
     "access": "public"
   },

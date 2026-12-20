@@ -9,8 +9,7 @@
     "allowJs": false,
     "paths": {
       "#runtime": ["./src/runtime.ts"],
-      "@tlaplus-plugin/cli/command": ["./apps/cli/src/command.ts"],
-      "@tlaplus-plugin/mcp/command": ["./apps/mcp/src/launcher.ts"]
+      "@tlaplus-plugin/cli/command": ["./apps/cli/src/command.ts"]
     },
     "noUncheckedIndexedAccess": false,
     "noImplicitOverride": false
