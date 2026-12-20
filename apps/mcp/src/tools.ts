@@ -86,9 +86,13 @@ const file = z.string().transform((value, context) => {
   }
   return path;
 });
-const parseInput = z.object({ fileName: file });
+const parseInput = z.object({
+  fileName: file.describe("Absolute path to the TLA+ module.")
+});
 const tlcInput = parseInput.extend({
-  cfgFile: file.nullish(),
+  cfgFile: file
+    .nullish()
+    .describe("Absolute path to the TLC configuration file."),
   extraOpts: z.array(z.string()).nullish(),
   extraJavaOpts: z.array(z.string()).nullish()
 });

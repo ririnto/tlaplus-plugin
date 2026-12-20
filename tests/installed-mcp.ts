@@ -60,10 +60,32 @@ export const checkMcp = async (
       exitCode: 0,
       failed: false
     });
+    const checked = await client.callTool({
+      name: "tlaplus_mcp_tlc_check",
+      arguments: {
+        fileName: model,
+        cfgFile: path.join(path.dirname(model), "Counter.cfg")
+      }
+    });
+    assert.equal(checked.isError, false);
+    assert.partialDeepStrictEqual(checked.structuredContent, {
+      exitCode: 0,
+      failed: false
+    });
     await Promise.all(
       tools.map(async (tool) => {
         assert.deepEqual(tool.inputSchema.required, ["fileName"]);
         assert.equal(tool.outputSchema?.type, "object");
+        assert.match(
+          JSON.stringify(tool.inputSchema.properties?.fileName),
+          /absolute path/iu
+        );
+        if (tool.name !== "tlaplus_mcp_sany_parse") {
+          assert.match(
+            JSON.stringify(tool.inputSchema.properties?.cfgFile),
+            /absolute path/iu
+          );
+        }
         const invalid = await client.callTool({
           name: tool.name,
           arguments: { fileName: "relative.tla" }
