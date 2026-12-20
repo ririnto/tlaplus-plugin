@@ -31,9 +31,11 @@
     },
     "apps/cli": {
       "name": "@tlaplus-plugin/cli",
-      "version": "1.8.0-2026.12.16.4",
+      "version": "1.8.0-2026.12.20.1",
       "bin": {
+        "sany": "dist/sany.mjs",
         "tlaplus": "dist/cli.mjs",
+        "tlc": "dist/tlc.mjs",
       },
       "dependencies": {
         "@tlaplus-plugin/runtime": "workspace:*",
@@ -41,7 +43,7 @@
     },
     "apps/mcp": {
       "name": "@tlaplus-plugin/mcp",
-      "version": "1.8.0-2026.12.16.4",
+      "version": "1.8.0-2026.12.20.1",
       "bin": {
         "tlaplus-mcp": "dist/server.mjs",
       },
