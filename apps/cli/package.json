@@ -18,7 +18,9 @@
   ],
   "type": "module",
   "exports": {
-    "./command": "./dist/command.mjs"
+    "./command": "./dist/command.mjs",
+    "./tlc": "./dist/tlc.mjs",
+    "./sany": "./dist/sany.mjs"
   },
   "publishConfig": {
     "access": "public"

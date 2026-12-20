@@ -19,7 +19,9 @@ select(length == 1) | .[0]
           and .bin == {tlc:"dist/tlc.mjs", sany:"dist/sany.mjs"}
           and .optionalDependencies == ($matrix[0].include | map({key:($runtime + "." + .platform), value:$version}) | from_entries)
         elif $name == "tlaplus-plugin" then
-          .optionalDependencies == null and .bin == {tlaplus:"dist/plugin.mjs"}
+          .optionalDependencies == null
+          and (.bin == {tlaplus:"dist/plugin.mjs"}
+            or .bin == {tlaplus:"dist/plugin.mjs",tlc:"dist/tlc.mjs",sany:"dist/sany.mjs","tlaplus-mcp":"dist/server.mjs"})
           and (.dependencies | type == "object"
             and keys == ["@tlaplus-plugin/cli", "@tlaplus-plugin/mcp"]
             and all(.[]; type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]{4}\\.[0-9]+\\.[0-9]+\\.[0-9]+$")))

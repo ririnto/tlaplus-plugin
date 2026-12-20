@@ -15,6 +15,9 @@
     "dist/"
   ],
   "type": "module",
+  "exports": {
+    "./server": "./dist/server.mjs"
+  },
   "publishConfig": {
     "access": "public"
   },

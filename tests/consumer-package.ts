@@ -280,14 +280,15 @@ try {
       "@tlaplus-plugin/cli": cli.version,
       "@tlaplus-plugin/mcp": main.version
     });
+    assert.deepEqual(top.bin, {
+      tlaplus: "dist/plugin.mjs",
+      tlc: "dist/tlc.mjs",
+      sany: "dist/sany.mjs",
+      "tlaplus-mcp": "dist/server.mjs"
+    });
     await checkMcp(
       node,
-      path.join(
-        consumer,
-        process.platform === "win32"
-          ? "node_modules/@tlaplus-plugin/mcp/dist/server.mjs"
-          : "node_modules/.bin/tlaplus-mcp"
-      ),
+      path.join(consumer, "node_modules/tlaplus-plugin/dist/server.mjs"),
       consumer,
       model,
       main.version
@@ -406,6 +407,14 @@ try {
         consumer,
         `node_modules/@tlaplus-plugin/cli/dist/${command}.mjs`
       ),
+      ...(rootTarball === undefined
+        ? []
+        : [
+            path.join(
+              consumer,
+              `node_modules/tlaplus-plugin/dist/${command}.mjs`
+            )
+          ]),
       ...(process.platform === "win32"
         ? []
         : [path.join(consumer, "node_modules/.bin", command)])

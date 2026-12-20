@@ -166,13 +166,19 @@ const buildRoot = async () => {
   const outdir = path.join(stage, "root");
   await build({
     ...javascript,
-    external: ["@tlaplus-plugin/cli/command"],
+    external: ["@tlaplus-plugin/cli/*", "@tlaplus-plugin/mcp/*"],
     outdir,
     entryPoints: {
-      plugin: "src/plugin.ts"
+      plugin: "src/plugin.ts",
+      tlc: "src/plugin-tlc.ts",
+      sany: "src/plugin-sany.ts",
+      server: "src/plugin-server.ts"
     }
   });
   await chmod(path.join(outdir, "plugin.mjs"), 0o755);
+  await chmod(path.join(outdir, "tlc.mjs"), 0o755);
+  await chmod(path.join(outdir, "sany.mjs"), 0o755);
+  await chmod(path.join(outdir, "server.mjs"), 0o755);
   await install(outdir, "dist");
 };
 
