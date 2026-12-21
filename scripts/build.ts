@@ -15,7 +15,7 @@ import { build } from "esbuild";
 
 import matrix from "../.github/package-matrix.json" with { type: "json" };
 import runtimeManifest from "../packages/runtime/package.json" with { type: "json" };
-import { nativePlatform } from "../src/native-platform.ts";
+import { nativePlatform } from "../packages/runtime/src/native-platform.ts";
 import { prepareTlaLibrary, root, runMaven } from "./jvm.ts";
 import revisions from "./mcp-resources.json" with { type: "json" };
 import { tlaVersion } from "./tla-version.ts";
@@ -107,8 +107,8 @@ const buildCli = async () => {
     entryPoints: {
       cli: "apps/cli/src/bin.ts",
       command: "apps/cli/src/command.ts",
-      tlc: "src/tlc.ts",
-      sany: "src/sany.ts"
+      tlc: "packages/runtime/src/tlc.ts",
+      sany: "packages/runtime/src/sany.ts"
     }
   });
   await chmod(path.join(outdir, "cli.mjs"), 0o755);
@@ -146,7 +146,7 @@ const buildMcp = async () => {
       })
   );
   await cp(
-    path.join(root, "src/main/resources/viewer/behavior.html"),
+    path.join(root, "apps/mcp/resources/viewer/behavior.html"),
     path.join(outdir, "behavior.html")
   );
   await writeFile(path.join(outdir, "TLA-LICENSE"), await license());
@@ -169,10 +169,10 @@ const buildRoot = async () => {
     external: ["@tlaplus-plugin/cli/*", "@tlaplus-plugin/mcp/*"],
     outdir,
     entryPoints: {
-      plugin: "src/plugin.ts",
-      tlc: "src/plugin-tlc.ts",
-      sany: "src/plugin-sany.ts",
-      server: "src/plugin-server.ts"
+      plugin: "apps/plugin/src/plugin.ts",
+      tlc: "apps/plugin/src/plugin-tlc.ts",
+      sany: "apps/plugin/src/plugin-sany.ts",
+      server: "apps/plugin/src/plugin-server.ts"
     }
   });
   await chmod(path.join(outdir, "plugin.mjs"), 0o755);
@@ -209,8 +209,12 @@ const buildRuntimeJs = async () => {
   const outdir = path.join(stage, "runtime");
   await build({
     ...javascript,
-    alias: { "#runtime": path.join(root, "src/runtime.ts") },
-    entryPoints: ["src/runtime.ts", "src/tlc.ts", "src/sany.ts"],
+    alias: { "#runtime": path.join(root, "packages/runtime/src/runtime.ts") },
+    entryPoints: [
+      "packages/runtime/src/runtime.ts",
+      "packages/runtime/src/tlc.ts",
+      "packages/runtime/src/sany.ts"
+    ],
     splitting: true,
     outdir
   });

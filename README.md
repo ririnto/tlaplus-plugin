@@ -100,7 +100,7 @@ npm exec -- tlaplus check model.tla --config model.cfg --json
 Use `tlaplus parse`, `check`, `smoke`, or `explore` with a model file.
 Use `--config <file>` for TLC commands and `--depth <number>` for `smoke` or `explore`.
 Pass extra TLC arguments after `--`.
-With `--json`, the command prints the `Execution` result defined in [`src/runner.ts`](src/runner.ts).
+With `--json`, the command prints the `Execution` result defined in [`packages/runtime/src/runner.ts`](packages/runtime/src/runner.ts).
 
 Run the raw `tlc` and `sany` commands installed with `@tlaplus-plugin/cli`, or install `@tlaplus-plugin/runtime` for those commands and its Node API, which exports `resolveEngine` and `runTool`.
 The CLI and MCP use the same exact runtime version.
@@ -130,6 +130,14 @@ Requests support cancellation and have a two-minute execution limit.
 Results include process status, diagnostics, and truncation information.
 
 MCP clients can list and read the bundled Markdown articles at `tlaplus://knowledge/<filename>`, for example `tlaplus://knowledge/tlc-config-files.md`.
+
+## Source layout
+
+- [CLI](apps/cli) owns command parsing and the standalone CLI entry point.
+- [MCP](apps/mcp) owns the server, tool definitions, and behavior viewer.
+- [Integrated plugin](apps/plugin) owns the compatibility entry points built by the repository root package.
+- [Runtime](packages/runtime) owns native engine discovery and execution, worker launchers shared with the CLI, and the Kotlin native worker.
+- The platform packages in [packages](packages) hold the seven native distributions.
 
 ## Test the package
 

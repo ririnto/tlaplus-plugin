@@ -48,18 +48,18 @@
 
     <build>
         <finalName>tlaplus-server</finalName>
-        <sourceDirectory>${project.basedir}/src/main/kotlin</sourceDirectory>
-        <testSourceDirectory>${project.basedir}/src/test/kotlin</testSourceDirectory>
+        <sourceDirectory>${project.basedir}/packages/runtime/src/main/kotlin</sourceDirectory>
+        <testSourceDirectory>${project.basedir}/packages/runtime/src/test/kotlin</testSourceDirectory>
         <resources>
             <resource>
-                <directory>src/main/resources</directory>
+                <directory>packages/runtime/src/main/resources</directory>
                 <includes><include>META-INF/native-image/**</include></includes>
             </resource>
         </resources>
         <testResources>
-            <testResource><directory>src/test/resources</directory></testResource>
+            <testResource><directory>packages/runtime/src/test/resources</directory></testResource>
             <testResource>
-                <directory>src/main/resources</directory>
+                <directory>apps/mcp/resources</directory>
                 <includes><include>viewer/behavior.html</include></includes>
             </testResource>
         </testResources>

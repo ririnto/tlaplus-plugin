@@ -23,7 +23,7 @@ import { text } from "node:stream/consumers";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { nativePlatform } from "../src/native-platform.ts";
+import { nativePlatform } from "../packages/runtime/src/native-platform.ts";
 import { array, object, releaseManifest } from "./fixtures/npm-release-data.ts";
 
 const main = "@tlaplus-plugin/mcp";
@@ -597,10 +597,16 @@ await describe(
           [
             [{ "apps/mcp/src/launcher.ts": "export {};" }, ["mcp"]],
             [{ "apps/cli/src/command.ts": "export {};" }, ["cli"]],
-            [{ "src/worker.ts": "export {};" }, ["cli"]],
+            [{ "packages/runtime/src/worker.ts": "export {};" }, ["cli"]],
+            [{ "packages/runtime/src/sany.ts": "export {};" }, ["cli"]],
+            [{ "packages/runtime/src/tlc.ts": "export {};" }, ["cli"]],
+            [
+              { "apps/mcp/resources/viewer/behavior.html": "<html></html>" },
+              ["mcp"]
+            ],
             [
               {
-                "src/worker.ts": "export {};",
+                "packages/runtime/src/worker.ts": "export {};",
                 "apps/mcp/src/tools.ts": "export {};"
               },
               both
@@ -617,7 +623,8 @@ await describe(
             [{ "bun.lock": `${lock}"yaml": "yaml@2.10.0"\n` }, []],
             [{ "bun.lock": `${lock}"zod": "zod@4.4.0"\n` }, ["mcp"]],
             [{ "README.md": "Documentation" }, []],
-            [{ "src/plugin.ts": "export {};" }, ["root"]],
+            [{ "apps/plugin/src/plugin.ts": "export {};" }, ["root"]],
+            [{ "apps/plugin/src/plugin-server.ts": "export {};" }, ["root"]],
             [
               {
                 "package.json": JSON.stringify({
@@ -657,7 +664,6 @@ await describe(
               options
             );
           await git("init");
-          mkdirSync(path.join(cwd, "src"));
           mkdirSync(path.join(cwd, "scripts"));
           for (const file of [
             "pom.xml",

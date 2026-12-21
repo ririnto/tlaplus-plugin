@@ -8,10 +8,10 @@
     "module": "NodeNext",
     "allowJs": false,
     "paths": {
-      "#runtime": ["./src/runtime.ts"],
+      "#runtime": ["./packages/runtime/src/runtime.ts"],
       "@tlaplus-plugin/cli/command": ["./apps/cli/src/command.ts"],
-      "@tlaplus-plugin/cli/tlc": ["./src/tlc.ts"],
-      "@tlaplus-plugin/cli/sany": ["./src/sany.ts"],
+      "@tlaplus-plugin/cli/tlc": ["./packages/runtime/src/tlc.ts"],
+      "@tlaplus-plugin/cli/sany": ["./packages/runtime/src/sany.ts"],
       "@tlaplus-plugin/mcp/server": ["./apps/mcp/src/bin.ts"]
     },
     "noUncheckedIndexedAccess": false,
