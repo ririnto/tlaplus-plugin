@@ -1,0 +1,15 @@
+*
+!.github/package-matrix.json
+!apps/
+!bun.lock
+!LICENSE
+!package.json
+!packages/
+!pom.xml
+!README.md
+!scripts/
+!tsconfig*.json
+**/node_modules
+**/dist
+**/tlaplus-server
+**/tlaplus-server.exe
