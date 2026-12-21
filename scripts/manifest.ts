@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 
 /**
  * Reads a JSON manifest without assuming types for its fields.
- * @param file Path to a UTF-8 JSON manifest.
+ * @param file - Path to a UTF-8 JSON manifest.
  * @returns The manifest's fields, with unvalidated values.
  */
 export const readManifest = async (
@@ -21,7 +21,7 @@ export const readManifest = async (
 
 /**
  * Reads a package manifest and validates the version used by packaging scripts.
- * @param file Path to a package.json file.
+ * @param file - Path to a package.json file.
  * @returns The manifest with a validated version.
  */
 export const readPackageManifest = async (

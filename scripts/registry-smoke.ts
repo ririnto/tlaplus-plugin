@@ -32,7 +32,7 @@ assert.equal(registryUrl.username, "");
 assert.equal(registryUrl.password, "");
 
 /**
- * @param value JSON object to validate.
+ * @param value - JSON object to validate.
  * @returns Object fields.
  */
 const object = (value: unknown): Record<string, unknown> => {
@@ -43,7 +43,7 @@ const object = (value: unknown): Record<string, unknown> => {
 };
 
 /**
- * @param value JSON array to validate.
+ * @param value - JSON array to validate.
  * @returns Array items.
  */
 const array = (value: unknown): readonly unknown[] => {
@@ -61,10 +61,10 @@ const send = (stdin: Writable, message: Record<string, unknown>) =>
   stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 
 /**
- * @param connection MCP stdio streams.
- * @param id JSON-RPC request ID.
- * @param method MCP method to call.
- * @param params Method parameters.
+ * @param connection - MCP stdio streams.
+ * @param id - JSON-RPC request ID.
+ * @param method - MCP method to call.
+ * @param params - Method parameters.
  * @returns JSON-RPC result.
  */
 const request = async (
@@ -98,7 +98,7 @@ const request = async (
   return object(reply.result);
 };
 
-/** @param deadline Last time to start a registry lookup, in milliseconds. */
+/** @param deadline - Last time to start a registry lookup, in milliseconds. */
 const waitForRelease = async (
   packageName: string,
   deadline: number

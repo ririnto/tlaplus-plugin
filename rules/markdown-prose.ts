@@ -35,8 +35,8 @@ interface Segment {
 
 /**
  * Walks nested Micromark tokens without using the call stack.
- * @param tokens Root tokens.
- * @param descend Whether to include a token's children.
+ * @param tokens - Root tokens.
+ * @param descend - Whether to include a token's children.
  * @yields {MicromarkToken} Each token before its children, in source order.
  */
 export const tokensInOrder = function* tokensInOrder(
