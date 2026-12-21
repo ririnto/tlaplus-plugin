@@ -9,7 +9,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { nativePlatform } from "../src/native-platform.ts";
+import { nativePlatform } from "../packages/runtime/src/native-platform.ts";
 import { root } from "./jvm.ts";
 import { readManifest } from "./manifest.ts";
 

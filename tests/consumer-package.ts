@@ -17,10 +17,13 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import matrix from "../.github/package-matrix.json" with { type: "json" };
+import {
+  linuxLibc,
+  nativePlatform
+} from "../packages/runtime/src/native-platform.ts";
 import { prepareTlaLibrary, root, runMaven } from "../scripts/jvm.ts";
 import { readPackageManifest } from "../scripts/manifest.ts";
 import { tlaVersion } from "../scripts/tla-version.ts";
-import { linuxLibc, nativePlatform } from "../src/native-platform.ts";
 import { checkMcp } from "./installed-mcp.ts";
 
 const npm = path.join(
@@ -273,7 +276,7 @@ try {
   console.log(
     `npm selected ${packageName}.${platform} as an optional dependency`
   );
-  const models = path.join(root, "src/test/resources/models");
+  const models = path.join(root, "packages/runtime/src/test/resources/models");
   const model = path.join(models, "Counter.tla");
   const config = path.join(models, "Counter.cfg");
   await checkMcp(

@@ -1,4 +1,4 @@
-import { nativePlatform } from "../src/native-platform.ts";
+import { nativePlatform } from "../packages/runtime/src/native-platform.ts";
 
 const platform = nativePlatform();
 const expected = process.argv.at(2);

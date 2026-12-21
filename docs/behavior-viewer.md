@@ -2,7 +2,7 @@
 
 ## Open the viewer offline
 
-From a checkout, open [`src/main/resources/viewer/behavior.html`](../src/main/resources/viewer/behavior.html) as a local file in your browser.
+From a checkout, open [`apps/mcp/resources/viewer/behavior.html`](../apps/mcp/resources/viewer/behavior.html) as a local file in your browser.
 In a project with `@tlaplus-plugin/mcp` installed, export the viewer with the MCP command.
 
 ```sh

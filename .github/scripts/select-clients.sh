@@ -31,9 +31,9 @@ select_client() {
 }
 
 bundler='"esbuild(@|")|@esbuild/'
-select_client cli "$bundler" apps/cli src/worker.ts
+select_client cli "$bundler" apps/cli packages/runtime/src/sany.ts packages/runtime/src/tlc.ts packages/runtime/src/worker.ts
 select_client mcp "$bundler|\"(@modelcontextprotocol/(server|core)|@opentelemetry/api|zod)(@|\")" \
-  apps/mcp src/main/resources/viewer scripts/mcp-resources.json scripts/mcp-licenses.ts
+  apps/mcp scripts/mcp-resources.json scripts/mcp-licenses.ts
 
 root_metadata() {
   git show "$1:package.json" | jq -cesS '
@@ -42,6 +42,6 @@ root_metadata() {
 
 previous_root=$(root_metadata "$previous")
 current_root=$(root_metadata HEAD)
-if [ "$previous_root" != "$current_root" ] || ! unchanged -- src/plugin.ts LICENSE; then
+if [ "$previous_root" != "$current_root" ] || ! unchanged -- apps/plugin LICENSE; then
   cp "$archives/npm-build-root/tlaplus-plugin-$version.tgz" clients/
 fi

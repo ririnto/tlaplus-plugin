@@ -5,7 +5,7 @@ import { expect, test } from "playwright/test";
 test.use({ offline: true });
 
 const viewer = new URL(
-  "../src/main/resources/viewer/behavior.html",
+  "../apps/mcp/resources/viewer/behavior.html",
   import.meta.url
 );
 const sequence = `<< ${Array.from({ length: 50 }, (_, index) => index + 1).join(",\n   ")} >>`;
