@@ -64,11 +64,11 @@ const paths: string[] = [];
 let manifest: ReturnType<typeof releaseManifest>;
 
 /**
- * @param command Executable to run.
- * @param args Command arguments.
- * @param options Working directory and environment.
- * @param [status] Expected exit.
- * @param [input] Standard input.
+ * @param command - Executable to run.
+ * @param args - Command arguments.
+ * @param options - Working directory and environment.
+ * @param [status] - Expected exit.
+ * @param [input] - Standard input.
  */
 const run = async (
   command: string,
@@ -93,8 +93,8 @@ const run = async (
 };
 
 /**
- * @param args npm arguments.
- * @param [cwd] Source package directory.
+ * @param args - npm arguments.
+ * @param [cwd] - Source package directory.
  */
 const realNpm = async (args: string[], cwd: string) => {
   const { stdout, stderr } = await run(
@@ -113,11 +113,11 @@ const realNpm = async (args: string[], cwd: string) => {
 };
 
 /**
- * @param artifacts Packaged release artifacts.
- * @param fixtureEnv Release command environment.
- * @param mode Release command.
- * @param [status] Expected process exit.
- * @param [env] Fixture overrides.
+ * @param artifacts - Packaged release artifacts.
+ * @param fixtureEnv - Release command environment.
+ * @param mode - Release command.
+ * @param [status] - Expected process exit.
+ * @param [env] - Fixture overrides.
  */
 const runRelease = async (
   artifacts: string,
@@ -180,7 +180,7 @@ const runRelease = async (
 };
 
 /**
- * @param tasks Operations that share the temporary root.
+ * @param tasks - Operations that share the temporary root.
  */
 const finishAll = async <T>(tasks: Promise<T>[]) => {
   const results = await Promise.allSettled(tasks);
@@ -194,7 +194,7 @@ const finishAll = async <T>(tasks: Promise<T>[]) => {
   });
 };
 
-/** @param file Record file. */
+/** @param file - Record file. */
 const readRecords = (file: string) => {
   if (!existsSync(file)) {
     return [];
@@ -232,12 +232,12 @@ const scenario = (group: "runtime" | "main" = "main") => {
       ARTIFACTS: artifacts,
       FIXTURE: workspace
     }),
-    /** @param prefix Leading command arguments. */
+    /** @param prefix - Leading command arguments. */
     calls: (...prefix: string[]) =>
       readRecords(path.join(workspace, "commands.ndjson"))
         .map((line) => array(JSON.parse(line)))
         .filter((call) => prefix.every((arg, index) => arg === call[index])),
-    /** @param state Tags by package. */
+    /** @param state - Tags by package. */
     setRegistry: (state: Record<string, Record<string, string>>) => {
       writeFileSync(
         path.join(workspace, "registry.json"),
@@ -248,7 +248,7 @@ const scenario = (group: "runtime" | "main" = "main") => {
 };
 
 /**
- * @param [published] Packages already visible in the fixture.
+ * @param [published] - Packages already visible in the fixture.
  * @returns Tags by package.
  */
 const registryState = (
@@ -1443,8 +1443,8 @@ await describe(
     await test("checks the original tag push, artifact digests and release manifest", async () => {
       const { artifacts, calls, invoke, workspace } = scenario();
       /**
-       * @param name Source artifact directory.
-       * @param id Workflow artifact identifier.
+       * @param name - Source artifact directory.
+       * @param id - Workflow artifact identifier.
        */
       const archive = async (name: string, id: number) => {
         const file = path.join(workspace, `${id}.zip`);
