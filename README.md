@@ -5,7 +5,7 @@ The Node.js MCP server includes the TLA+ knowledge base, skills, and behavior vi
 It starts a native SANY or TLC process for each verification request.
 
 To check a model, call [`tlaplus_mcp_tlc_check`](#tools-and-references) in your MCP client.
-To verify local package changes, [test the package](#test-the-package) from a checkout.
+To check local package changes, [test the package](#test-the-package) from a checkout.
 
 ## Use the package
 
@@ -71,6 +71,26 @@ Use the selected revision for subsequent requests. [MCP TypeScript SDK issue #31
 > [!CAUTION]
 >
 > Only run trusted specifications and worker options.
+
+### Run the stdio server in Docker
+
+Build the [Dockerfile](Dockerfile) from the repository root with `docker build -t tlaplus-mcp .`.
+The image starts `tlaplus-mcp` as a non-root user with the native Linux engine.
+Glama and other MCP clients can list tools and read resources without a model, Java or any required environment variables.
+
+To check a trusted model, mount its directory read-only and use the following command in your stdio client:
+
+```sh
+docker run --rm -i --network none \
+  --mount "type=bind,src=/absolute/path/to/models,dst=/project,readonly" tlaplus-mcp
+```
+
+Pass absolute paths inside the container, not paths on the client machine.
+For example, call `tlaplus_mcp_tlc_check` with the following arguments for the [Counter model](packages/runtime/src/test/resources/models/Counter.tla):
+
+```json
+{ "fileName": "/project/Counter.tla", "cfgFile": "/project/Counter.cfg" }
+```
 
 ### Install the editor plugin from a checkout
 
