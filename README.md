@@ -180,7 +180,7 @@ Choose the [test command](package.json) that matches the change.
 - Run `bun run check:test` for the default test suites or `bun run check:test:<suite>` for one suite.
 - Run `bun run check:test:release` for offline publication and recovery checks.
 - Run `bun run test:main` to test both clients with the published runtime without building a native executable.
-- To reuse four local archives, run `bun run check:test:consumer <mcp.tgz> <cli.tgz> <runtime.tgz> <platform.tgz>`.
+- To reuse four local archives, run `bun run check:test:distribution:consumer <mcp.tgz> <cli.tgz> <runtime.tgz> <platform.tgz>`.
 
 Run `bun run test:viewer` separately with Playwright Chromium installed.
 The viewer tests open the source HTML directly and need no native build.

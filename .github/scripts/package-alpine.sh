@@ -17,7 +17,7 @@ mvn --version
 unzip -q /inputs/bun.zip -d /opt
 mv /opt/bun-linux-*-musl/bun /usr/local/bin/bun
 bun install --frozen-lockfile
-bun run test:distribution
+bun run check:test:distribution
 bun run check:ultracite
 bun run run-p check:workflows check:test:workflows
 
