@@ -227,7 +227,7 @@ jobs:
         if: ${{ !matrix.alpine_container && !matrix.visual_studio }}
         env:
           TLAPLUS_PACKAGE_OUTPUT: .
-        run: bun run test
+        run: bun run test:distribution
       - name: Build, pack, and test with Visual Studio x64 tools
         if: matrix.visual_studio
         shell: pwsh
@@ -243,7 +243,7 @@ jobs:
             throw 'The Windows SDK is required'
           }
           Get-Command cl.exe -CommandType Application
-          bun run test
+          bun run test:distribution
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
