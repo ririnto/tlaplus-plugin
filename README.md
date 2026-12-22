@@ -176,15 +176,15 @@ The published packages run on Node 24 and can be installed with npm or pnpm.
 
 Choose the [test command](package.json) that matches the change.
 
-- Run `bun run check` for the full default checks, including the native build.
+- Run `bun run check` for the full checks, including the native build and the Chromium viewer suite.
 - Run `bun run check:test` for the default test suites or `bun run check:test:<suite>` for one suite.
 - Run `bun run check:test:release` for offline publication and recovery checks.
 - Run `bun run check:test:distribution:published` to test both clients with the published runtime without building a native executable.
 - To reuse four local archives, run `bun run check:test:distribution:consumer <mcp.tgz> <cli.tgz> <runtime.tgz> <platform.tgz>`.
 
-Run `bun run check:test:viewer` separately with Playwright Chromium installed.
+Install Chromium with `bun run playwright install chromium` before running the full checks or viewer suite.
+Run `bun run check:test:viewer` to check only the viewer.
 The viewer tests open the source HTML directly and need no native build.
-The default checks do not install Chromium or run the optional viewer suite.
 
 The [build script](scripts/build.ts) fetches upstream dependencies and bundles their licenses.
 The package works offline after installation.

@@ -56,7 +56,7 @@
     "build:runtime": "node scripts/build.ts runtime",
     "check": "run-p check:*",
     "check:markdownlint-cli2": "markdownlint-cli2",
-    "check:test": "run-p 'check:test:!(distribution|viewer)' check:test:distribution:consumer",
+    "check:test": "run-p 'check:test:!(distribution)' check:test:distribution:consumer",
     "check:test:distribution": "run-s check:typecheck check:test:plugin \"check:test:distribution:consumer -- {@}\" --",
     "check:test:distribution:consumer": "node tests/consumer-package.ts",
     "check:test:distribution:published": "node tests/consumer-package.ts --reuse-runtime",
