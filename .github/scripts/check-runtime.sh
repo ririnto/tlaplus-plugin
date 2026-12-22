@@ -36,6 +36,9 @@ while IFS= read -r -d '' status; do
       [[ $status != D ]] || full_suite
       ;;
     AGENTS.md|docs/*.md|.github/pull_request_template.md) ;;
+    scripts/npm-registry.sh|scripts/npm-dist-tags.jq|tests/npm-release.test.ts)
+      [[ $status = M ]] || full_suite
+      ;;
     apps/mcp/resources/viewer/behavior.html|tests/behavior-viewer.test.ts)
       viewer=true
       ;;
