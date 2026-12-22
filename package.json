@@ -59,6 +59,7 @@
     "check:test": "run-p 'check:test:!(distribution)' check:test:distribution:consumer",
     "check:test:distribution": "run-s check:typecheck check:test:plugin \"check:test:distribution:consumer -- {@}\" --",
     "check:test:distribution:consumer": "node tests/consumer-package.ts",
+    "check:test:distribution:platform": "run-s check:test:plugin check:test:distribution:consumer",
     "check:test:distribution:published": "node tests/consumer-package.ts --reuse-runtime",
     "check:test:markdown-rules": "node --test tests/markdown-profile.test.ts tests/no-box-drawing.test.ts tests/no-em-dash.test.ts",
     "check:test:plugin": "node --test tests/plugin-launch.test.ts",
