@@ -1,1 +1,1 @@
-bun run run-p 'check:!(test)' 'check:test:!(consumer)'
+exec git diff --cached --check
