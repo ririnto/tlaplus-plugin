@@ -81,7 +81,7 @@ const serve = () => {
   );
   const stop = (signal: NodeJS.Signals) => {
     process.exitCode = 128 + constants.signals[signal];
-    void handle.close();
+    handle.close().catch(console.error);
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
