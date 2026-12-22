@@ -76,21 +76,24 @@ export const checkMcp = async (
       tools.map(async (tool) => {
         assert.deepEqual(tool.inputSchema.required, ["fileName"]);
         assert.equal(tool.outputSchema?.type, "object");
-        assert.match(
-          JSON.stringify(tool.inputSchema.properties?.fileName),
-          /absolute path/iu
-        );
-        if (tool.name !== "tlaplus_mcp_sany_parse") {
-          assert.match(
-            JSON.stringify(tool.inputSchema.properties?.cfgFile),
-            /absolute path/iu
-          );
-        }
         const invalid = await client.callTool({
           name: tool.name,
           arguments: { fileName: "relative.tla" }
         });
         assert.equal(invalid.isError, true);
+        if (tool.name !== "tlaplus_mcp_sany_parse") {
+          const invalidConfig = await client.callTool({
+            name: tool.name,
+            arguments: {
+              fileName: model,
+              cfgFile: path.relative(
+                cwd,
+                path.join(path.dirname(model), "Counter.cfg")
+              )
+            }
+          });
+          assert.equal(invalidConfig.isError, true);
+        }
       })
     );
     const uri = "tlaplus://knowledge/tlc-config-files.md";
