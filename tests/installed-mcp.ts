@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -60,11 +60,14 @@ export const checkMcp = async (
       exitCode: 0,
       failed: false
     });
+    const configName = "Counter.cfg";
+    const config = path.join(cwd, configName);
+    await copyFile(path.join(path.dirname(model), configName), config);
     const checked = await client.callTool({
       name: "tlaplus_mcp_tlc_check",
       arguments: {
         fileName: model,
-        cfgFile: path.join(path.dirname(model), "Counter.cfg")
+        cfgFile: config
       }
     });
     assert.equal(checked.isError, false);
@@ -86,10 +89,7 @@ export const checkMcp = async (
             name: tool.name,
             arguments: {
               fileName: model,
-              cfgFile: path.relative(
-                cwd,
-                path.join(path.dirname(model), "Counter.cfg")
-              )
+              cfgFile: configName
             }
           });
           assert.equal(invalidConfig.isError, true);
@@ -115,7 +115,7 @@ export const checkMcp = async (
       name: "tlaplus_mcp_tlc_check",
       arguments: {
         fileName,
-        cfgFile: path.join(path.dirname(model), "Counter.cfg")
+        cfgFile: config
       }
     });
     assert.equal(result.isError, true);

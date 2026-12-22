@@ -80,7 +80,7 @@ jobs:
           else
             bun run playwright install --with-deps chromium
           fi
-          bun run test:viewer
+          bun run check:test:viewer
   policy-checks:
     name: Markdown and TypeScript script policy
     if: github.event_name == 'pull_request'
@@ -157,7 +157,7 @@ jobs:
       - name: Install the main package with its exact runtime
         if: inputs.release_tag == ''
         shell: sh
-        run: JAVA_HOME="$JAVA_HOME_21_X64" bun run test:main
+        run: JAVA_HOME="$JAVA_HOME_21_X64" bun run check:test:distribution:published
       - name: Install the release tarballs with their exact runtime
         if: inputs.release_tag != ''
         shell: sh
@@ -167,7 +167,7 @@ jobs:
           mcp_version=$(jq -er .version apps/mcp/package.json)
           cli_version=$(jq -er .version apps/cli/package.json)
           root_version=$(jq -er .version package.json)
-          JAVA_HOME="$JAVA_HOME_21_X64" bun run test:main \
+          JAVA_HOME="$JAVA_HOME_21_X64" bun run check:test:distribution:published \
             "built/npm-build-mcp/tlaplus-plugin-mcp-$mcp_version.tgz" \
             "built/npm-build-cli/tlaplus-plugin-cli-$cli_version.tgz" \
             "built/npm-build-root/tlaplus-plugin-$root_version.tgz"
@@ -227,7 +227,7 @@ jobs:
         if: ${{ !matrix.alpine_container && !matrix.visual_studio }}
         env:
           TLAPLUS_PACKAGE_OUTPUT: .
-        run: bun run test
+        run: bun run check:test:distribution
       - name: Build, pack, and test with Visual Studio x64 tools
         if: matrix.visual_studio
         shell: pwsh
@@ -243,7 +243,7 @@ jobs:
             throw 'The Windows SDK is required'
           }
           Get-Command cl.exe -CommandType Application
-          bun run test
+          bun run check:test:distribution
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
