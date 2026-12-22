@@ -199,7 +199,7 @@ jobs:
       matrix: ${{ fromJSON(needs.platforms.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
-      PACKAGE_CHECK: ${{ github.event_name == 'pull_request' && 'test:platform-package' || 'check:test:distribution' }}
+      PACKAGE_CHECK: ${{ github.event_name == 'pull_request' && 'check:test:distribution:platform' || 'check:test:distribution' }}
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
