@@ -14,6 +14,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request' && startsWith(github.workflow_ref, format('{0}/.github/workflows/package.yml@', github.repository))
+        && format('test-release-package-pr-{0}', github.ref) || format('test-release-package-run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' && startsWith(github.workflow_ref, format('{0}/.github/workflows/package.yml@', github.repository)) }}
+
 jobs:
   platforms:
     name: Read the package matrix
@@ -22,17 +29,21 @@ jobs:
       matrix: ${{ steps.matrix.outputs.value }}
       version: ${{ steps.release.outputs.version }}
       native: ${{ steps.scope.outputs.native }}
+      viewer: ${{ steps.scope.outputs.viewer }}
+      published: ${{ steps.scope.outputs.published }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - name: Check for native engine changes
+      - name: Select pull request checks
         id: scope
         if: github.event_name == 'pull_request'
-        shell: sh
+        shell: bash
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: sh .github/scripts/check-runtime.sh "$BASE" >> "$GITHUB_OUTPUT"
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          MERGE: ${{ github.sha }}
+        run: bash .github/scripts/check-runtime.sh "$BASE" "$HEAD" "$MERGE" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -59,7 +70,8 @@ jobs:
         run: jq -ers 'select(length == 1 and .[0]) | "value=\(.[0] | tojson)"' .github/package-matrix.json >> "$GITHUB_OUTPUT"
   behavior-viewer:
     name: TLC Behavior Viewer
-    if: github.event_name == 'pull_request'
+    needs: platforms
+    if: github.event_name == 'pull_request' && needs.platforms.outputs.viewer != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -75,11 +87,7 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
         run: |-
-          if [ -n "$(command -v playwright)" ]; then
-            playwright install --with-deps chromium
-          else
-            bun run playwright install --with-deps chromium
-          fi
+          bun run playwright install --with-deps chromium
           bun run check:test:viewer
   policy-checks:
     name: Markdown and TypeScript script policy
@@ -98,6 +106,7 @@ jobs:
       - run: bun run check:test:markdown-rules
       - run: bun run check:markdownlint-cli2
       - run: bun run check:typescript-scripts
+      - run: bun run run-p check:typecheck check:ultracite check:workflows check:test:workflows
   build-client:
     name: Build client (${{ matrix.client }})
     needs: platforms
@@ -133,7 +142,7 @@ jobs:
     needs: [platforms, build-client]
     if: >-
       !cancelled() && needs.platforms.result == 'success' && ((inputs.release_tag != '' && needs.build-client.result == 'success') ||
-       (github.event_name == 'pull_request' && needs.platforms.outputs.native == 'false'))
+       (github.event_name == 'pull_request' && needs.platforms.outputs.native == 'false' && needs.platforms.outputs.published == 'true'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -147,7 +156,10 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: bun install --frozen-lockfile
-      - run: bun run run-p check:typecheck check:test:plugin check:ultracite check:workflows check:test:workflows
+      - if: inputs.release_tag != ''
+        run: bun run run-p check:typecheck check:test:plugin check:ultracite check:workflows check:test:workflows
+      - if: inputs.release_tag == ''
+        run: bun run check:test:plugin
       - name: Download the client tarballs
         if: inputs.release_tag != ''
         uses: actions/download-artifact@v8.0.2
@@ -179,13 +191,15 @@ jobs:
           path: "clients/*.tgz"
           if-no-files-found: error
   native-package:
-    if: inputs.runtime_version != '' || needs.platforms.outputs.native == 'true'
+    if: inputs.runtime_version != '' || (github.event_name == 'pull_request' && needs.platforms.outputs.native != 'false')
     name: Native package (${{ matrix.platform }})
     needs: platforms
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.platforms.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    env:
+      PACKAGE_CHECK: ${{ github.event_name == 'pull_request' && 'test:platform-package' || 'check:test:distribution' }}
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -227,7 +241,7 @@ jobs:
         if: ${{ !matrix.alpine_container && !matrix.visual_studio }}
         env:
           TLAPLUS_PACKAGE_OUTPUT: .
-        run: bun run check:test:distribution
+        run: bun run "$PACKAGE_CHECK"
       - name: Build, pack, and test with Visual Studio x64 tools
         if: matrix.visual_studio
         shell: pwsh
@@ -243,15 +257,15 @@ jobs:
             throw 'The Windows SDK is required'
           }
           Get-Command cl.exe -CommandType Application
-          bun run check:test:distribution
+          bun run "$env:PACKAGE_CHECK"
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
       - name: Lint with Ultracite
-        if: ${{ !matrix.alpine_container }}
+        if: ${{ !matrix.alpine_container && github.event_name != 'pull_request' }}
         run: bun run check:ultracite
       - name: Check workflow inputs and run the regression tests
-        if: ${{ !matrix.alpine_container }}
+        if: ${{ !matrix.alpine_container && github.event_name != 'pull_request' }}
         run: bun run run-p check:workflows check:test:workflows
       - name: Inspect the packaged GNU ELF
         if: matrix.inspect_gnu_elf
@@ -312,7 +326,7 @@ jobs:
           docker run --rm --platform "linux/$CONTAINER_ARCH" \
             --mount "type=bind,source=$stage,target=/inputs,readonly" \
             --mount "type=bind,source=$stage/output,target=/packages" \
-            --env EXPECTED_PLATFORM --env TLAPLUS_PACKAGE_OUTPUT=/packages \
+            --env EXPECTED_PLATFORM --env PACKAGE_CHECK --env TLAPLUS_PACKAGE_OUTPUT=/packages \
             "$ALPINE_CONTAINER" sh /inputs/package-alpine.sh
           cp "$stage"/output/*.tgz .
       - uses: actions/upload-artifact@v7

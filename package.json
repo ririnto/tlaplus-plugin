@@ -78,7 +78,8 @@
     "pack:main": "node scripts/pack.ts main",
     "pack:runtime": "node scripts/pack.ts runtime",
     "prepare": "husky",
-    "pack:client": "node scripts/pack.ts"
+    "pack:client": "node scripts/pack.ts",
+    "test:platform-package": "run-s check:test:plugin check:test:distribution:consumer"
   },
   "dependencies": {
     "@tlaplus-plugin/cli": "workspace:*",

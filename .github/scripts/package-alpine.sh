@@ -17,9 +17,12 @@ mvn --version
 unzip -q /inputs/bun.zip -d /opt
 mv /opt/bun-linux-*-musl/bun /usr/local/bin/bun
 bun install --frozen-lockfile
-bun run check:test:distribution
-bun run check:ultracite
-bun run run-p check:workflows check:test:workflows
+package_check=${PACKAGE_CHECK:-check:test:distribution}
+bun run "$package_check"
+if [ "$package_check" = check:test:distribution ]; then
+  bun run check:ultracite
+  bun run run-p check:workflows check:test:workflows
+fi
 
 readelf -lW "packages/$EXPECTED_PLATFORM/tlaplus-server" | grep -F "Requesting program interpreter: /lib/ld-musl-"
 readelf -dW "packages/$EXPECTED_PLATFORM/tlaplus-server"
