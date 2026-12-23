@@ -1,5 +1,5 @@
 FROM node:24-bookworm-slim AS build
-COPY --from=oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.5.0 /usr/local/bin/bun /usr/local/bin/bun
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*

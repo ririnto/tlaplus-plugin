@@ -170,7 +170,7 @@ bun install --frozen-lockfile
 bun run check:test:distribution
 ```
 
-Use Bun 1.4.5 for workspace setup and packing.
+Use Bun 1.5.0 for workspace setup and packing.
 The published packages run on Node 24 and can be installed with npm or pnpm.
 `bun run check:test:distribution` checks types and editor launchers, builds five tarballs and tests the installed commands without Java on the consumer’s `PATH`.
 
