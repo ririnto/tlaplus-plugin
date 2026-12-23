@@ -25,7 +25,7 @@ if [ "$mode" != check ] && [[ ! $run_id =~ ^[1-9][0-9]*$ ]]; then
   echo "Expected the original publication run ID" >&2
   exit 1
 fi
-if [ "$mode" != check ] && [ "$mode" != verify ]; then
+if [ "$mode" != check ] && [ "$mode" != check-published ]; then
   if [ "$GITHUB_REPOSITORY" != ririnto/tlaplus-plugin ] ||
     [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ] || [ -z "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" ] ||
     [ -n "${NODE_AUTH_TOKEN:-}${NPM_TOKEN:-}" ]; then
@@ -122,7 +122,7 @@ read_registry() {
   exit 1
 }
 
-verify_packages() (
+check_packages() (
   local audit pkg name sha512 state signer certificate metadata
   audit=$(mktemp -d)
   trap 'rm -rf -- "$audit"' EXIT
@@ -191,16 +191,16 @@ publish_missing() {
   done <<<"$1"
 }
 
-verify_engines() {
+check_engines() {
   local version=${version%%-*} run_id="" manifest packages
   manifest=$(jq -cn --arg runtime "@tlaplus-plugin/runtime" --arg version "$version" --arg toolsTag "$tools_tag" \
     --slurpfile matrix .github/package-matrix.json '
       {version:$version, toolsTag:$toolsTag, packages:(($matrix[0].include | map({name:($runtime + "." + .platform)})) + [{name:$runtime}])}')
   packages=$(jq -ec '.packages[]' <<<"$manifest")
-  verify_packages reuse
+  check_packages reuse
 }
 
-verify_existing_clients() (
+check_existing_clients() (
   local name version date tag run_id="" manifest packages
   jq -r '.[] | [.key,.value] | @tsv' <<<"$1" | while IFS=$'\t' read -r name version; do
     date=${version#*-}
@@ -212,7 +212,7 @@ verify_existing_clients() (
     manifest=$(jq -cn --arg version "$version" --arg tag "$tag" --arg toolsTag "$tools_tag" \
       '{version:$version, gitTag:$tag, toolsTag:$toolsTag}')
     packages=$(jq -cn --arg name "$name" '{name:$name}')
-    verify_packages pinned
+    check_packages pinned
   done
 )
 
@@ -230,27 +230,27 @@ root_dependencies=$(jq -ec '
 ' <<<"$manifest")
 
 if [ "$(jq -r .gitTag <<<"$manifest")" != null ]; then
-  verify_engines
+  check_engines
 fi
 if [ "$root_dependencies" != "[]" ]; then
-  verify_existing_clients "$(jq -ec --arg version "$version" 'map(select(.value != $version))' <<<"$root_dependencies")"
+  check_existing_clients "$(jq -ec --arg version "$version" 'map(select(.value != $version))' <<<"$root_dependencies")"
 fi
 if [ "$mode" = check ]; then
-  verify_packages exact
+  check_packages exact
   exit
 fi
 if [ "$mode" = publish ]; then
-  verify_packages publish
+  check_packages publish
   if [ "$(jq -r .gitTag <<<"$manifest")" = null ]; then
     engines=$(jq -ec '.packages[:-1][]' <<<"$manifest")
     publish_missing "$engines" "$3"
-    verify_packages current "$engines"
+    check_packages current "$engines"
     publish_missing "$(jq -ec '.packages[-1]' <<<"$manifest")" "$3"
   elif [ "$root_dependencies" != "[]" ]; then
     clients=$(jq -c '.packages[] | select(.name != "tlaplus-plugin")' <<<"$manifest")
     if [ -n "$clients" ]; then
       publish_missing "$clients" "$3"
-      verify_packages current "$clients"
+      check_packages current "$clients"
     fi
     publish_missing "$(jq -ec '.packages[-1]' <<<"$manifest")" "$3"
   else
@@ -258,8 +258,8 @@ if [ "$mode" = publish ]; then
   fi
 fi
 
-verify_packages current
-if [ "$mode" = verify ]; then
+check_packages current
+if [ "$mode" = check-published ]; then
   exit
 fi
 bash scripts/check-release-tag.sh <<<"$manifest"

@@ -162,11 +162,13 @@ const runRelease = async (
       status
     );
   }
-  if (mode === "promote") {
+  if (mode === "promote" || mode === "check-published") {
     return await run(
       "bash",
       ["scripts/npm-registry.sh", mode, "123"],
-      options,
+      mode === "promote"
+        ? options
+        : { cwd: repo, env: { ...fixtureEnv, ...env } },
       status,
       JSON.stringify(manifest)
     );
@@ -924,6 +926,19 @@ await describe(
       setRegistry(registryState([]));
       await invoke("publish", 5, { INVALID_STUB: "1" });
       assert.deepEqual(calls("npm", "publish"), []);
+    });
+
+    await test("checks published packages and rejects a different publication run without writing", async () => {
+      const { calls, invoke, setRegistry } = scenario();
+      setRegistry(registryState());
+      await invoke("check-published");
+      await invoke("check-published", 5, { PROVENANCE_RUN: "124" });
+      assert.deepEqual(
+        calls("npm").map((call) => call[1]),
+        ["audit", "audit", "audit", "audit"]
+      );
+      assert.deepEqual(calls("git"), []);
+      assert.deepEqual(calls("gh"), []);
     });
 
     await test("waits for the main attestation before the signature audit", async () => {
