@@ -106,7 +106,7 @@ Keep the original tag push run ID for finalization.
 To repeat just the registry and signature checks locally, use the verified manifest from that run with the same Node.js and npm versions.
 
 ```sh
-bash scripts/npm-registry.sh verify "$run_id" < "$artifacts/npm-release/manifest.json"
+bash scripts/npm-registry.sh check-published "$run_id" < "$artifacts/npm-release/manifest.json"
 ```
 
 ## Create the GitHub Release
