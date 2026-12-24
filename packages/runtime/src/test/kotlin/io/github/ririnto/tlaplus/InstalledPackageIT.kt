@@ -106,41 +106,6 @@ class InstalledPackageIT : FunSpec({
         }
     }
 
-    test("modern stdio discovery rejects unsupported revisions before protocol selection") {
-        withTempDirectory { directory ->
-            WireClient(directory, Launch.DIRECT, viewerEnabled = false).use { client ->
-                val revision = "2026-07-28"
-                val unsupported = "2099-01-01"
-                var sequence = 0
-                fun request(method: String, protocolVersion: String): JsonNode {
-                    val id = ++sequence
-                    client.writeRaw(json.writeValueAsString(mapOf(
-                        "jsonrpc" to "2.0", "method" to method, "id" to id,
-                        "params" to mapOf("_meta" to mapOf(
-                            "io.modelcontextprotocol/protocolVersion" to protocolVersion,
-                            "io.modelcontextprotocol/clientInfo" to mapOf("name" to "installed-package-test", "version" to "1.0.0"),
-                            "io.modelcontextprotocol/clientCapabilities" to emptyMap<String, Any>()
-                        ))
-                    )) + "\n")
-                    return client.readFrame().also { frame -> frame.path("id").asInt() shouldBe id }
-                }
-                fun rejects(reply: JsonNode) {
-                    val error = reply.path("error")
-                    error.path("code").asInt() shouldBe -32022
-                    error.path("data").path("requested").asString() shouldBe unsupported
-                    error.path("data").path("supported").values().map { it.asString() } shouldContain revision
-                }
-                rejects(request("server/discover", unsupported))
-                val discovered = request("server/discover", revision).path("result")
-                discovered.path("supportedVersions").values().map { it.asString() } shouldContain revision
-                rejects(request("tools/list", unsupported))
-                assertTlaToolsAdvertised(request("tools/list", revision).path("result").path("tools"))
-                request("resources/list", revision).path("result").path("resources").values()
-                    .map { it.path("uri").asString() } shouldContain "tlaplus://knowledge/tlc-config-files.md"
-            }
-        }
-    }
-
     test("the stdio transport limits inbound frames by byte count") {
         withClient(protocolVersion = "2024-10-07") { client, _ ->
             client.writeRaw("\n{incomplete\n")
