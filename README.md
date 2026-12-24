@@ -64,8 +64,8 @@ To launch the installed MCP server directly, run `node node_modules/@tlaplus-plu
 The engine includes the standard TLA+ modules.
 The server writes JSON-RPC to stdout and its own diagnostics to stderr.
 
-The MCP SDK rejects an unsupported protocol revision before the stdio connection selects a revision.
-SDK 2.5.0 may accept a request with an unsupported revision after the connection selects `2026-07-28`.
+The installed package with MCP SDK 2.6.0 rejects an unsupported protocol revision before the stdio connection selects a revision, including after a discovery probe.
+After a request selects `2026-07-28`, the SDK may accept subsequent requests declaring an unsupported revision without actually supporting that revision.
 Use the selected revision for subsequent requests. [MCP TypeScript SDK issue #3179](https://github.com/modelcontextprotocol/typescript-sdk/issues/3179)
 
 > [!CAUTION]
