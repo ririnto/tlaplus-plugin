@@ -369,7 +369,7 @@
           const trace = content
             ? parseStates(
                 content.groups.body.matchAll(
-                  /^STATE_(?<number>\d+) ==[ \t]*(?<values>[\s\S]*?)(?=^STATE_|$(?![\s\S]))/gmu
+                  /^STATE_(?<number>\d+) ==[ \t]*(?<values>[\s\S]*?)(?=^STATE_\d+ ==|$(?![\s\S]))/gmu
                 )
               )
             : [];
