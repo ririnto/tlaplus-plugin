@@ -143,6 +143,28 @@ for (const { name, result, heading, states } of cases) {
   });
 }
 
+test("distinguishes a STATE_ variable from sampled state headers", async ({
+  page
+}) => {
+  await page.goto(viewer.href);
+  await page.getByLabel("TLC result (.json)").setInputFiles(
+    resultFile({
+      ...sampledBehavior,
+      behavior: `---- MODULE behavior_0_0 ----
+STATE_1 ==
+STATE_count = 0
+
+STATE_2 ==
+STATE_count = 1
+
+====`
+    })
+  );
+  await page.getByRole("button", { name: "Next change" }).click();
+  const row = page.getByRole("row", { name: /STATE_count/u });
+  expect(await row.getByRole("cell").allTextContents()).toEqual(["0", "1"]);
+});
+
 test("compares earlier states with a pinned loop state and restores adjacent changes", async ({
   page
 }) => {
