@@ -55,6 +55,27 @@ const numberedCounterexample = {
 `
 };
 
+// Trace messages from TLC 1.8.0 checking eventual x = 2 for a fair 0/1 toggle.
+const loopCounterexample = {
+  exitCode: 13,
+  failed: true,
+  stdout: `@!@!@STARTMSG 2217:4 @!@!@
+1: <Initial predicate>
+x = 0
+
+@!@!@ENDMSG 2217 @!@!@
+@!@!@STARTMSG 2217:4 @!@!@
+2: <Next line 5, col 9 to line 5, col 18 of module Loop>
+x = 1
+
+@!@!@ENDMSG 2217 @!@!@
+@!@!@STARTMSG 2122:4 @!@!@
+1: Back to state: <Next line 5, col 9 to line 5, col 18 of module Loop>
+
+@!@!@ENDMSG 2122 @!@!@
+`
+};
+
 const cases = [
   {
     name: "an initial invariant violation",
@@ -325,13 +346,23 @@ const shareCases = [
     status: "State 2 shared with this thread."
   },
   { action: "clear", error: false, status: "" },
+  {
+    action: "timeout",
+    error: false,
+    status: "The host did not confirm sharing state 1."
+  },
   { action: "replace", error: true, status: "TLC result loaded." }
 ] as const;
 
 for (const { action, error, status } of shareCases) {
-  test(`shares a state and handles the ${error ? "error" : "success"} reply after ${action}`, async ({
-    page
-  }) => {
+  const title =
+    action === "timeout"
+      ? "shares a state when the host does not reply"
+      : `shares a state and handles the ${error ? "error" : "success"} reply after ${action}`;
+  test(title, async ({ page }) => {
+    if (action === "timeout") {
+      await page.clock.install();
+    }
     const html = await readFile(viewer, "utf-8");
     await page.evaluate(
       (source) => {
@@ -381,7 +412,9 @@ for (const { action, error, status } of shareCases) {
     const next = app.getByRole("button", { name: "Next", exact: true });
     const share = app.getByRole("button", { name: "Share selected state" });
     const feedback = app.locator("#status");
-    await input.setInputFiles(resultFile(sampledBehavior));
+    await input.setInputFiles(
+      resultFile(action === "timeout" ? loopCounterexample : sampledBehavior)
+    );
     if (action === "stay") {
       await next.click();
     }
@@ -396,9 +429,12 @@ for (const { action, error, status } of shareCases) {
       {
         type: "text",
         data: {
-          kind: "Sampled behavior",
+          kind: action === "timeout" ? "Counterexample" : "Sampled behavior",
           state: action === "stay" ? 2 : 1,
-          variables: { x: sequence, z: action === "stay" ? "1" : "0" }
+          variables:
+            action === "timeout"
+              ? { x: "0" }
+              : { x: sequence, z: action === "stay" ? "1" : "0" }
         }
       }
     ]);
@@ -411,10 +447,16 @@ for (const { action, error, status } of shareCases) {
       await input.setInputFiles(resultFile(numberedCounterexample));
       await app.getByRole("heading", { name: "Counterexample" }).waitFor();
     }
-    await page.locator("iframe").evaluate(
-      (iframe: HTMLIFrameElement, reply) => {
-        iframe.contentWindow?.postMessage(reply, "*");
-      },
+    if (action === "timeout") {
+      await expect(share).toBeDisabled();
+      await page.clock.runFor(15_000);
+      await expect(share).toBeEnabled();
+      await expect(feedback).toHaveText(status);
+      await next.click();
+      await share.click();
+      await expect(hostRequest).toHaveAttribute("data-id", String(id + 1));
+    }
+    const replies = [
       {
         jsonrpc: "2.0",
         id,
@@ -422,8 +464,21 @@ for (const { action, error, status } of shareCases) {
           ? { error: { code: -32_000, message: "Rejected" } }
           : { result: {} })
       }
-    );
+    ];
+    if (action === "timeout") {
+      replies.push({ jsonrpc: "2.0", id: id + 1, result: {} });
+    }
+    await page
+      .locator("iframe")
+      .evaluate((iframe: HTMLIFrameElement, messages) => {
+        for (const reply of messages) {
+          iframe.contentWindow?.postMessage(reply, "*");
+        }
+      }, replies);
     await expect(app.locator("#share")).toBeEnabled();
-    await expect(feedback).toHaveJSProperty("textContent", status);
+    await expect(feedback).toHaveJSProperty(
+      "textContent",
+      action === "timeout" ? "State 2 shared with this thread." : status
+    );
   });
 }
