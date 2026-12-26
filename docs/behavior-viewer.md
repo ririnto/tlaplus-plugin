@@ -63,5 +63,6 @@ The tab starts empty and accepts the same saved JSON files.
 Run TLC separately by selecting the model and configuration in the TLC tool.
 
 When the host supports sharing text with the thread, **Share selected state** sends the selected state number and all its variables, including those hidden by **Changed only**.
+If the host has not acknowledged the request after 15 seconds, the viewer reports that sharing was unconfirmed and allows another attempt.
 Opening the tab, loading a file, and stepping through states leave the thread context untouched.
 The host manages any state you already shared when you clear or close the viewer.

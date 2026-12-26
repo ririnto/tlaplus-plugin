@@ -682,6 +682,16 @@
         let origin = null;
         let sequence = 1;
         let sharing = null;
+        const finishSharing = (message) => {
+          if (sharing) {
+            window.clearTimeout(sharing.timeout);
+            if (message && sharing.revision === revision) {
+              status.textContent = message;
+            }
+          }
+          sharing = null;
+          share.disabled = false;
+        };
         window.addEventListener("message", (event) => {
           const message = event.data;
           if (
@@ -705,25 +715,31 @@
             message.method === "ui/resource-teardown"
           ) {
             share.hidden = true;
-            sharing = null;
+            finishSharing();
             postToHost(origin, { id: message.id, result: {} });
           } else if (origin !== null && message.method === "ping") {
             postToHost(origin, { id: message.id, result: {} });
           } else if (sharing && message.id === sharing.id && !message.method) {
-            if (sharing.revision === revision) {
-              status.textContent = message.error
+            finishSharing(
+              message.error
                 ? `The host could not share state ${sharing.state}.`
-                : `State ${sharing.state} shared with this thread.`;
-            }
-            sharing = null;
-            share.disabled = false;
+                : `State ${sharing.state} shared with this thread.`
+            );
           }
         });
         share.addEventListener("click", () => {
           if (share.hidden || sharing || !trace.length) {
             return;
           }
-          sharing = { id: ++sequence, revision, state: selected + 1 };
+          const state = selected + 1;
+          sharing = {
+            id: ++sequence,
+            revision,
+            state,
+            timeout: window.setTimeout(() => {
+              finishSharing(`The host did not confirm sharing state ${state}.`);
+            }, 15_000)
+          };
           share.disabled = true;
           postToHost(origin, {
             id: sharing.id,
