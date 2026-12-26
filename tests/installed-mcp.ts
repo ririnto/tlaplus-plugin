@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { copyFile, cp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -127,6 +127,56 @@ export const checkMcp = async (
       JSON.stringify(result.structuredContent),
       /Invariant TypeOK is violated/u
     );
+    await writeFile(fileName, source);
+    const restored = await client.callTool({
+      name: "tlaplus_mcp_tlc_check",
+      arguments: { fileName, cfgFile: config }
+    });
+    const events = [checked, result, restored].map((response, index) => {
+      const execution = response.structuredContent;
+      assert.ok(
+        typeof execution === "object" &&
+          execution !== null &&
+          "exitCode" in execution &&
+          "failed" in execution
+      );
+      return {
+        violation: index === 1,
+        isError: response.isError,
+        exitCode: execution.exitCode,
+        failed: execution.failed
+      };
+    });
+    const replay = path.join(cwd, "replay");
+    await cp(
+      path.join(cwd, "node_modules/@tlaplus-plugin/mcp/dist/replay"),
+      replay,
+      {
+        recursive: true
+      }
+    );
+    await Array.fromAsync([null, ...events.keys()], async (changed) => {
+      const corrupt = changed !== null;
+      const trace = events.map((event, index) =>
+        JSON.stringify(
+          index === changed
+            ? { ...event, isError: event.isError === false }
+            : event
+        )
+      );
+      await writeFile(path.join(replay, "trace.ndjson"), trace.join("\n"));
+      const replayed = await client.callTool({
+        name: "tlaplus_mcp_tlc_check",
+        arguments: { fileName: path.join(replay, "Responses.tla") }
+      });
+      assert.equal(replayed.isError, corrupt);
+      assert.partialDeepStrictEqual(replayed.structuredContent, {
+        exitCode: corrupt ? 12 : 0,
+        failed: corrupt,
+        truncated: false
+      });
+    });
+    return events;
   } finally {
     await client.close();
   }

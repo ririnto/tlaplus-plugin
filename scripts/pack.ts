@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import {
   chmod,
   copyFile,
+  mkdir,
   mkdtemp,
   readdir,
   rm,
@@ -103,6 +104,16 @@ await Promise.all(
         );
       }
       if (directory.startsWith("apps/")) {
+        const replay = path.join(packed, "dist/replay");
+        await mkdir(replay);
+        await Promise.all(
+          ["Replay.tla", "Responses.tla", "Responses.cfg"].map(async (name) => {
+            await copyFile(
+              path.join(root, "examples/replay", name),
+              path.join(replay, name)
+            );
+          })
+        );
         await copyFile(
           path.join(root, "README.md"),
           path.join(packed, "README.md")
