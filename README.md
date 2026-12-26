@@ -126,6 +126,42 @@ Run the raw `tlc` and `sany` commands installed with `@tlaplus-plugin/cli`, or i
 The CLI and MCP use the same exact runtime version.
 If installation succeeds but the engine is missing, check whether your package manager omitted optional dependencies.
 
+## Replay implementation traces
+
+The CLI and MCP packages include [Replay.tla](https://github.com/ririnto/tlaplus-plugin/blob/main/examples/replay/Replay.tla).
+It reads `trace.ndjson` beside the model with TLC’s `ndJsonDeserialize`.
+Write one JSON record per line in observation order.
+TLC 1.8.0 accepts signed 32-bit integers.
+Choose an explicit representation for larger identifiers, timestamps, fractions and null values.
+The replay starts at the first record, visits every record, then stutters on the last one.
+An empty trace fails.
+The `TraceAccepted` postcondition checks that the search reached every recorded position, including repeated states.
+
+The [installed MCP test](https://github.com/ririnto/tlaplus-plugin/blob/main/tests/installed-mcp.ts) checks a counter, introduces an invariant violation, then repairs the counter.
+It records whether each input contains the violation and takes `isError`, `failed` and `exitCode` from the corresponding response.
+To replay this example, copy `dist/replay` from either scoped package and save these observations as `replay/trace.ndjson`.
+
+```jsonl
+{"violation":false,"isError":false,"failed":false,"exitCode":0}
+{"violation":true,"isError":true,"failed":true,"exitCode":12}
+{"violation":false,"isError":false,"failed":false,"exitCode":0}
+```
+
+Run `npm exec -- tlaplus check replay/Responses.tla --json` or call `tlaplus_mcp_tlc_check` with the absolute path to `Responses.tla` as `fileName`.
+Changing only the second `isError` to `false` violates the invariant.
+Removing the recovery record violates the example’s input assumption.
+
+For your own model, add `EXTENDS Replay` to a separate module and configure `INIT Start`, `NEXT Advance` and `POSTCONDITION TraceAccepted`.
+Check predicates on `Current` as invariants.
+For a state machine with variable `phase`, map `Model == INSTANCE Gate WITH phase <- Current.phase` and check `Refines == Model!Spec` as a `PROPERTY`.
+This checks the initial state and transitions against the specification, including any stuttering it permits.
+Use the replay index as the only state variable so search depth counts observations.
+Check completeness against an independent count, input sequence or end marker.
+For a run that must reach a live state, add `ASSUME Events[Len(Events)].phase = "Live"`.
+The postcondition alone cannot detect a missing suffix.
+A passing replay covers only the recorded observations and their order.
+It cannot establish liveness or equivalence for all executions.
+
 ## Tools and references
 
 | MCP tool | Operation |

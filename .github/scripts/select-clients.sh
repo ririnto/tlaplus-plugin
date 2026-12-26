@@ -24,7 +24,7 @@ select_client() {
   dependencies=$2
   shift 2
   if unchanged -G "$dependencies" -- bun.lock &&
-    unchanged -- pom.xml scripts/build.ts scripts/pack.ts scripts/tla-version.ts tsconfig.json LICENSE "$@"; then
+    unchanged -- examples/replay pom.xml scripts/build.ts scripts/pack.ts scripts/tla-version.ts tsconfig.json LICENSE "$@"; then
     return
   fi
   cp "$archives/npm-build-$client/tlaplus-plugin-$client-$version.tgz" clients/

@@ -5,6 +5,7 @@ import {
   access,
   chmod,
   copyFile,
+  cp,
   mkdir,
   mkdtemp,
   readdir,
@@ -279,7 +280,7 @@ try {
   const models = path.join(root, "packages/runtime/src/test/resources/models");
   const model = path.join(models, "Counter.tla");
   const config = path.join(models, "Counter.cfg");
-  await checkMcp(
+  const events = await checkMcp(
     node,
     path.join(dist, "server.mjs"),
     consumer,
@@ -311,6 +312,37 @@ try {
   const cliEntry = path.join(
     consumer,
     "node_modules/@tlaplus-plugin/cli/dist/cli.mjs"
+  );
+  const replay = path.join(consumer, "cli replay");
+  await cp(path.join(path.dirname(cliEntry), "replay"), replay, {
+    recursive: true
+  });
+  await Array.fromAsync(
+    [events.length, events.length - 1, 0],
+    async (count) => {
+      const rows = events.slice(0, count).map((event) => JSON.stringify(event));
+      await writeFile(path.join(replay, "trace.ndjson"), rows.join("\n"));
+      const replayed = spawnSync(
+        node,
+        [cliEntry, "check", path.join(replay, "Responses.tla"), "--json"],
+        {
+          cwd: consumer,
+          env,
+          encoding: "utf-8",
+          timeout: 120_000
+        }
+      );
+      assert.ifError(replayed.error);
+      assert.equal(
+        replayed.status,
+        count === events.length ? 0 : 10,
+        replayed.stderr || replayed.stdout
+      );
+      assert.partialDeepStrictEqual(JSON.parse(replayed.stdout), {
+        failed: count !== events.length,
+        truncated: false
+      });
+    }
   );
   for (const command of ["parse", "check", "smoke", "explore"]) {
     const args = [cliEntry, command, model, "--json"];

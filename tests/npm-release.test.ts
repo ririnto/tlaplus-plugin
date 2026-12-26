@@ -613,6 +613,7 @@ await describe(
               },
               both
             ],
+            [{ "examples/replay/Replay.tla": "VARIABLE index" }, both],
             [{ "scripts/mcp-licenses.ts": "export {};" }, ["mcp"]],
             [{ "apps/mcp/package.json": '{"description":"New"}' }, ["mcp"]],
             [
