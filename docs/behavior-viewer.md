@@ -25,6 +25,11 @@ A sampled behavior is one bounded simulation.
 A counterexample contains a trace for a violation TLC found during model checking.
 For diagnostic failures, use the original tool response to see TLC's messages.
 The viewer displays variable names and values as TLC printed them.
+For a counterexample exported with `-tool -difftrace`, select **Import as -difftrace** before choosing the file.
+Use this option for traces that show plain state variables without a custom `VIEW` or `ALIAS`.
+The viewer carries known values forward when TLC omits them from the next state.
+A variable stays **Missing** until the trace first supplies its value.
+The option resets after each import.
 It leaves out file names, source locations, and log text from the response metadata.
 
 Each browser tab keeps its own result in memory.

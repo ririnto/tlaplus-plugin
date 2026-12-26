@@ -225,6 +225,9 @@
         <input id="import" type="file" accept=".json,application/json" />
         <button id="clear" type="button" disabled>Clear</button>
       </div>
+      <label
+        ><input id="diff-trace" type="checkbox" /> Import as -difftrace</label
+      >
       <p id="status" role="status"></p>
       <section id="result" aria-labelledby="kind" hidden>
         <h2 id="kind"></h2>
@@ -281,6 +284,7 @@
       "use strict";
 
       const fileInput = document.getElementById("import");
+      const diffInput = document.getElementById("diff-trace");
       const clear = document.getElementById("clear");
       const status = document.getElementById("status");
       const result = document.getElementById("result");
@@ -303,16 +307,19 @@
       const comparison = document.getElementById("comparison");
       const counterexampleExits = new Set([11, 12, 13, 14]);
       let trace = [];
+      let diffTrace = false;
       let selected = 0;
       let reference = null;
       let changes = [];
       let revision = 0;
 
-      function parseStates(blocks) {
+      function parseStates(blocks, deltas = false) {
         const parsed = [];
         for (const block of blocks) {
           const { number = "1", values } = block.groups;
-          const assignments = values.trim().split(/\n(?![ \t])/u);
+          const body = values.trim();
+          const assignments =
+            deltas && parsed.length && !body ? [] : body.split(/\n(?![ \t])/u);
           const current = new Map();
           for (const assignment of assignments) {
             const fields =
@@ -335,7 +342,7 @@
         return parsed;
       }
 
-      function parseResult(json) {
+      function parseResult(json, importDiffTrace) {
         const payload = JSON.parse(json);
         if (
           !payload ||
@@ -391,18 +398,24 @@
             /^@!@!@STARTMSG 2107:1 @!@!@\n[^\n]*\n(?<values>[\s\S]*?)\n@!@!@ENDMSG 2107 @!@!@$/mu.exec(
               output
             );
+          const deltas = importDiffTrace && !initialViolation;
           const trace = parseStates(
             initialViolation
               ? [initialViolation]
               : output.matchAll(
                   /^@!@!@STARTMSG 2217:4 @!@!@\n(?<number>\d+): [^\n]*\n(?<values>[\s\S]*?)\n@!@!@ENDMSG 2217 @!@!@$/gmu
-                )
+                ),
+            deltas
           );
           const loop = /^@!@!@STARTMSG 2122:4 @!@!@\n(?<target>\d+): /mu.exec(
             output
           );
           if (
             trace.length &&
+            (!deltas ||
+              trace.length ===
+                (output.match(/^@!@!@STARTMSG 2217:4 @!@!@$/gmu) ?? [])
+                  .length) &&
             (!loop ||
               (Number(loop.groups.target) >= 1 &&
                 Number(loop.groups.target) <= trace.length))
@@ -416,7 +429,8 @@
                   : /^@!@!@STARTMSG 2114:1 @!@!@$/mu.test(output)
                     ? "Deadlock in the last state."
                     : "TLC reported a violation with a state trace.",
-              trace
+              trace,
+              deltas
             };
           }
           return {
@@ -453,13 +467,32 @@
         };
       }
 
+      function stateAt(index) {
+        if (!diffTrace || index < 0) {
+          return trace[index];
+        }
+        const values = new Map();
+        for (let i = 0; i <= index; i += 1) {
+          for (const [name, value] of trace[i]) {
+            values.set(name, value);
+          }
+        }
+        return values;
+      }
+
       function indexChanges() {
         const name = variable.value;
         changes = [];
+        let previousValue = trace[0].get(name);
         for (let i = 1; i < trace.length; i += 1) {
-          if (trace[i].get(name) !== trace[i - 1].get(name)) {
+          if (diffTrace && !trace[i].has(name)) {
+            continue;
+          }
+          const value = trace[i].get(name);
+          if (value !== previousValue) {
             changes.push(i);
           }
+          previousValue = value;
         }
       }
 
@@ -477,7 +510,10 @@
         return low;
       }
 
-      function updateJumps() {
+      function updateJumps(
+        current = stateAt(selected),
+        prior = stateAt(reference ?? -1)
+      ) {
         const end = changesThrough(selected);
         const before =
           changes[changes[end - 1] === selected ? end - 2 : end - 1];
@@ -489,8 +525,7 @@
         const reverted =
           reference !== null &&
           count > 0 &&
-          trace[reference].get(variable.value) ===
-            trace[selected].get(variable.value);
+          prior?.get(variable.value) === current.get(variable.value);
         changeCount.textContent =
           `${count} ${count === 1 ? "change" : "changes"} ` +
           (reference === null ? "in trace" : "between states") +
@@ -503,8 +538,8 @@
 
       function render(index) {
         selected = index;
-        const current = trace[index];
-        const prior = trace[reference ?? index - 1];
+        const current = stateAt(index);
+        const prior = stateAt(reference ?? index - 1);
         const names = new Set(current.keys());
         if (prior) {
           for (const name of prior.keys()) {
@@ -514,7 +549,7 @@
         position.value = String(index + 1);
         previous.disabled = index === 0;
         next.disabled = index === trace.length - 1;
-        updateJumps();
+        updateJumps(current, prior);
         clearReference.disabled = reference === null;
         comparison.textContent =
           reference === null
@@ -562,6 +597,8 @@
       function reset() {
         revision += 1;
         trace = [];
+        diffTrace = false;
+        diffInput.checked = false;
         selected = 0;
         reference = null;
         changes = [];
@@ -596,6 +633,7 @@
         if (!file) {
           return;
         }
+        const importDiffTrace = diffInput.checked;
         reset();
         const request = revision;
         clear.disabled = false;
@@ -604,11 +642,12 @@
           if (file.size > 40 * 1024 * 1024) {
             throw new Error("Choose a TLC result of at most 40 MiB.");
           }
-          const imported = parseResult(await file.text());
+          const imported = parseResult(await file.text(), importDiffTrace);
           if (request !== revision) {
             return;
           }
           trace = imported.trace;
+          diffTrace = imported.deltas === true;
           kind.textContent = imported.label;
           ending.textContent = imported.message;
           ending.hidden = false;
@@ -751,7 +790,7 @@
                   text: JSON.stringify({
                     kind: kind.textContent,
                     state: sharing.state,
-                    variables: Object.fromEntries(trace[selected])
+                    variables: Object.fromEntries(stateAt(selected))
                   })
                 }
               ]
