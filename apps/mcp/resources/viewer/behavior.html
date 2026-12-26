@@ -425,6 +425,17 @@
             trace: []
           };
         }
+        if (
+          payload.failed &&
+          typeof payload.behaviorError === "string" &&
+          payload.behaviorError.trim()
+        ) {
+          return {
+            label: "Diagnostic failure",
+            message: payload.behaviorError,
+            trace: []
+          };
+        }
         if (payload.failed || payload.exitCode !== 0) {
           return {
             label: "Diagnostic failure",

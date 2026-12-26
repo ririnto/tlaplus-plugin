@@ -165,6 +165,22 @@ STATE_count = 1
   expect(await row.getByRole("cell").allTextContents()).toEqual(["0", "1"]);
 });
 
+test("shows why TLC could not return a sampled behavior", async ({ page }) => {
+  await page.goto(viewer.href);
+  const input = page.getByLabel("TLC result (.json)");
+  await input.setInputFiles(resultFile(sampledBehavior));
+  const table = page.getByRole("table", { name: "Variable values" });
+  await expect(table).toBeVisible();
+  const behaviorError =
+    "Behavior must be a nonempty regular file of at most 2 MiB";
+  await input.setInputFiles(
+    resultFile({ exitCode: 0, failed: true, behaviorError })
+  );
+  const diagnostic = page.getByRole("region", { name: "Diagnostic failure" });
+  await expect(diagnostic.getByText(behaviorError)).toBeVisible();
+  await expect(table).toBeHidden();
+});
+
 test("compares earlier states with a pinned loop state and restores adjacent changes", async ({
   page
 }) => {
