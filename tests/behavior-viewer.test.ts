@@ -130,6 +130,113 @@ const resultFile = (result: Record<string, unknown>) => ({
   name: "result.json"
 });
 
+// State frames captured from the installed CLI using TLC 1.8.0 with -tool -difftrace.
+const diffCounterexample = {
+  exitCode: 13,
+  failed: true,
+  stdout: String.raw`@!@!@STARTMSG 2217:4 @!@!@
+1: <Initial predicate>
+/\ x = 0
+/\ y = 7
+
+@!@!@ENDMSG 2217 @!@!@
+@!@!@STARTMSG 2217:4 @!@!@
+2: <Next line 5, col 9 to line 5, col 33 of module Loop>
+/\ x = 1
+
+@!@!@ENDMSG 2217 @!@!@
+@!@!@STARTMSG 2122:4 @!@!@
+1: Back to state: <Next line 5, col 9 to line 5, col 33 of module Loop>
+
+@!@!@ENDMSG 2122 @!@!@
+`
+};
+
+test("carries values only for an opted-in TLC -difftrace import", async ({
+  page
+}) => {
+  await page.goto(viewer.href);
+  const input = page.getByLabel("TLC result (.json)");
+  const compressed = page.getByRole("checkbox", {
+    name: /Import as -difftrace/u
+  });
+  const next = page.getByRole("button", { name: "Next", exact: true });
+  const y = page.getByRole("row", { name: /^y\b/u });
+  await input.setInputFiles(resultFile(diffCounterexample));
+  await next.click();
+  await expect(y.getByRole("cell")).toHaveText(["7", "Missing"]);
+
+  await compressed.check();
+  await input.setInputFiles(resultFile(diffCounterexample));
+  await expect(compressed).not.toBeChecked();
+  await expect(y.getByRole("cell")).toHaveText(["—", "7"]);
+  await page.getByRole("button", { name: "Pin reference" }).click();
+  await next.click();
+  await expect(y.getByRole("cell")).toHaveText(["7", "7"]);
+  await page.getByLabel("Variable", { exact: true }).selectOption("y");
+  await expect(
+    page.getByRole("button", { name: "Previous change" })
+  ).toBeDisabled();
+  await page.getByLabel("Changed only").check();
+  await expect(y).toHaveCount(0);
+  await expect(page.getByRole("row", { name: /^x\b/u })).toHaveCount(1);
+});
+
+test("preserves unknown values and refuses incomplete TLC -difftrace frames", async ({
+  page
+}) => {
+  await page.goto(viewer.href);
+  const compressed = page.getByRole("checkbox", {
+    name: /Import as -difftrace/u
+  });
+  const input = page.getByLabel("TLC result (.json)");
+  const y = page.getByRole("row", { name: /^y\b/u });
+  await compressed.check();
+  await input.setInputFiles(
+    resultFile({
+      ...diffCounterexample,
+      stdout: diffCounterexample.stdout
+        .replace(
+          String.raw`/\ y = 7
+`,
+          ""
+        )
+        .replace(
+          String.raw`/\ x = 1`,
+          String.raw`/\ x = 1
+/\ y = 7`
+        )
+    })
+  );
+  await expect(y).toHaveCount(0);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(y.getByRole("cell")).toHaveText(["Missing", "7"]);
+
+  await compressed.check();
+  await input.setInputFiles(
+    resultFile({
+      ...diffCounterexample,
+      stdout: diffCounterexample.stdout.replace(
+        /@!@!@ENDMSG 2217 @!@!@\n@!@!@STARTMSG 2122[\s\S]*$/u,
+        ""
+      )
+    })
+  );
+  await expect(
+    page.getByRole("heading", { name: "Violation without a readable trace" })
+  ).toBeVisible();
+  await expect(page.getByRole("table")).toBeHidden();
+
+  await compressed.check();
+  await input.setInputFiles(
+    resultFile({ ...diffCounterexample, truncated: true })
+  );
+  await expect(
+    page.getByRole("heading", { name: "Diagnostic failure" })
+  ).toBeVisible();
+  await expect(page.getByRole("table")).toBeHidden();
+});
+
 for (const { name, result, heading, states } of cases) {
   test(`imports the complete multiline value in ${name}`, async ({ page }) => {
     await page.goto(viewer.href);
@@ -345,6 +452,11 @@ const shareCases = [
     error: false,
     status: "State 2 shared with this thread."
   },
+  {
+    action: "difftrace",
+    error: false,
+    status: "State 2 shared with this thread."
+  },
   { action: "clear", error: false, status: "" },
   {
     action: "timeout",
@@ -412,10 +524,18 @@ for (const { action, error, status } of shareCases) {
     const next = app.getByRole("button", { name: "Next", exact: true });
     const share = app.getByRole("button", { name: "Share selected state" });
     const feedback = app.locator("#status");
-    await input.setInputFiles(
-      resultFile(action === "timeout" ? loopCounterexample : sampledBehavior)
-    );
-    if (action === "stay") {
+    const compressed = action === "difftrace";
+    const second = compressed || action === "stay";
+    if (compressed) {
+      await app
+        .getByRole("checkbox", { name: /Import as -difftrace/u })
+        .check();
+    }
+    const ordinaryExample =
+      action === "timeout" ? loopCounterexample : sampledBehavior;
+    const example = compressed ? diffCounterexample : ordinaryExample;
+    await input.setInputFiles(resultFile(example));
+    if (second) {
       await next.click();
     }
     await share.click();
@@ -425,16 +545,18 @@ for (const { action, error, status } of shareCases) {
     const content: unknown = JSON.parse(
       (await hostRequest.textContent()) ?? ""
     );
+    const ordinaryVariables =
+      action === "timeout"
+        ? { x: "0" }
+        : { x: sequence, z: action === "stay" ? "1" : "0" };
     expect(content).toEqual([
       {
         type: "text",
         data: {
-          kind: action === "timeout" ? "Counterexample" : "Sampled behavior",
-          state: action === "stay" ? 2 : 1,
-          variables:
-            action === "timeout"
-              ? { x: "0" }
-              : { x: sequence, z: action === "stay" ? "1" : "0" }
+          kind:
+            example === sampledBehavior ? "Sampled behavior" : "Counterexample",
+          state: second ? 2 : 1,
+          variables: compressed ? { x: "1", y: "7" } : ordinaryVariables
         }
       }
     ]);
