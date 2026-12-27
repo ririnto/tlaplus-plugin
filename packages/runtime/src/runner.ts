@@ -40,6 +40,14 @@ const argumentsFor = (
   input: ToolInput,
   directory: string
 ): string[] => {
+  if (
+    tool === "check" &&
+    input.options.some(
+      (option) => option === "-simulate" || option === "-generate"
+    )
+  ) {
+    throw new Error("Check does not accept simulation options");
+  }
   if (tool === "explore") {
     const reserved = input.options.find((option) => ownedOption.test(option));
     if (reserved !== undefined) {
