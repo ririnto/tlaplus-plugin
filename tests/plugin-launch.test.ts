@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -147,3 +150,53 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
     )
   );
 });
+
+await test(
+  "Codex launcher hangup reaches the npm descendant while client stdin is open",
+  { skip: process.platform === "win32" },
+  async (context) => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "tlaplus hangup "));
+    context.after(() => {
+      rmSync(cwd, { force: true, recursive: true });
+    });
+    const fixture = path.join(cwd, "server.cjs");
+    writeFileSync(
+      fixture,
+      "process.on('SIGHUP', () => process.exit());\n" +
+        "process.stdin.resume();\n" +
+        "console.log(process.pid);\n"
+    );
+    writeFileSync(
+      path.join(cwd, "npx"),
+      '#!/bin/sh\n"$NODE" "$FIXTURE"\nwait\n',
+      { mode: 0o755 }
+    );
+    const launcher = await readManifest(path.join(root, "mcp.json"));
+    assert.ok(typeof launcher.mcpServers === "object" && launcher.mcpServers);
+    assert.ok("tlaplus" in launcher.mcpServers);
+    const server = launcher.mcpServers.tlaplus;
+    assert.ok(typeof server === "object" && server && "args" in server);
+    assert.ok(Array.isArray(server.args));
+    const args: unknown[] = server.args;
+    assert.ok(args.every((arg) => typeof arg === "string"));
+    const child = spawn(process.execPath, args, {
+      cwd,
+      env: { FIXTURE: fixture, NODE: process.execPath, PATH: cwd },
+      stdio: ["pipe", "pipe", "inherit"]
+    });
+    context.after(() => child.stdin.destroy());
+    const output = createInterface({ input: child.stdout });
+    context.after(() => {
+      output.close();
+    });
+    const signal = AbortSignal.timeout(5000);
+    const event: unknown = await once(output, "line", { signal });
+    assert.ok(Array.isArray(event));
+    const line: unknown = event[0];
+    assert.ok(typeof line === "string");
+    assert.match(line, /^\d+$/u);
+    const closed = once(child, "close", { signal });
+    child.kill("SIGHUP");
+    assert.deepEqual(await closed, [null, "SIGHUP"]);
+  }
+);
