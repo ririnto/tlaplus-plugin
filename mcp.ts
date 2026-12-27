@@ -10,11 +10,28 @@ const child =
           env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" }
         }
       )
-    : spawn("npx", ["-y", "@tlaplus-plugin/mcp"], { stdio: "inherit" });
+    : spawn("npx", ["-y", "@tlaplus-plugin/mcp"], {
+        detached: true,
+        stdio: "inherit"
+      });
 
 const signals = ["SIGHUP", "SIGINT", "SIGTERM"] as const;
 const forward = (signal: NodeJS.Signals) => {
-  child.kill(signal);
+  if (process.platform === "win32") {
+    child.kill(signal);
+  } else if (child.pid !== undefined) {
+    try {
+      process.kill(-child.pid, signal);
+    } catch (error) {
+      if (!(
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ESRCH"
+      )) {
+        throw error;
+      }
+    }
+  }
 };
 for (const signal of signals) {
   process.on(signal, forward);
