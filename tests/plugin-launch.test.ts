@@ -190,12 +190,12 @@ await test(
       output.close();
     });
     const signal = AbortSignal.timeout(5000);
-    const closed = once(child, "close", { signal });
     const event: unknown = await once(output, "line", { signal });
     assert.ok(Array.isArray(event));
     const line: unknown = event[0];
     assert.ok(typeof line === "string");
     assert.match(line, /^\d+$/u);
+    const closed = once(child, "close", { signal });
     child.kill("SIGHUP");
     assert.deepEqual(await closed, [null, "SIGHUP"]);
   }
