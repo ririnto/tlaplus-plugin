@@ -404,6 +404,39 @@ try {
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stderr, diagnostic);
   }
+  const invalidModel = path.join(consumer, "Counter.tla");
+  const source = await readFile(model, "utf-8");
+  await writeFile(invalidModel, source.replace("0..2", "0..1"));
+  const invalidCheckArgs = [
+    cliEntry,
+    "check",
+    invalidModel,
+    "--config",
+    config,
+    "--json"
+  ];
+  const checkOptions = {
+    cwd: consumer,
+    env,
+    encoding: "utf-8",
+    timeout: 120_000
+  } as const;
+  const exhaustive = spawnSync(node, invalidCheckArgs, checkOptions);
+  assert.ifError(exhaustive.error);
+  assert.equal(exhaustive.status, 12);
+  assert.partialDeepStrictEqual(JSON.parse(exhaustive.stdout), {
+    exitCode: 12,
+    failed: true
+  });
+  for (const mode of ["-simulate", "-generate"]) {
+    const incompleteCheck = spawnSync(
+      node,
+      [...invalidCheckArgs, "--", mode, "num=1", "-depth", "1"],
+      checkOptions
+    );
+    assert.ifError(incompleteCheck.error);
+    assert.equal(incompleteCheck.status, 1);
+  }
   const broken = spawnSync(
     node,
     [cliEntry, "parse", path.join(models, "Broken.tla"), "--json"],

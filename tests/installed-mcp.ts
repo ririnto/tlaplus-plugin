@@ -127,6 +127,19 @@ export const checkMcp = async (
       JSON.stringify(result.structuredContent),
       /Invariant TypeOK is violated/u
     );
+    await Promise.all(
+      ["-simulate", "-generate"].map(async (mode) => {
+        const simulation = await client.callTool({
+          name: "tlaplus_mcp_tlc_check",
+          arguments: {
+            fileName,
+            cfgFile: config,
+            extraOpts: [mode, "num=1", "-depth", "1"]
+          }
+        });
+        assert.equal(simulation.isError, true);
+      })
+    );
     await writeFile(fileName, source);
     const restored = await client.callTool({
       name: "tlaplus_mcp_tlc_check",
