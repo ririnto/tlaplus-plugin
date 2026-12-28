@@ -34,6 +34,8 @@ updates:
     directory: /
     schedule:
       interval: daily
+    cooldown:
+      default-days: 1
     ignore:
       - dependency-name: node
         update-types:
@@ -43,6 +45,8 @@ updates:
     directory: /
     schedule:
       interval: daily
+    cooldown:
+      default-days: 1
     groups:
       minor-and-patch:
         patterns:
