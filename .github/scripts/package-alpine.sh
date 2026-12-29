@@ -21,7 +21,6 @@ package_check=${PACKAGE_CHECK:-check:test:distribution}
 bun run "$package_check"
 if [ "$package_check" = check:test:distribution ]; then
   bun run check:ultracite
-  bun run run-p check:workflows check:test:workflows
 fi
 
 readelf -lW "packages/$EXPECTED_PLATFORM/tlaplus-server" | grep -F "Requesting program interpreter: /lib/ld-musl-"

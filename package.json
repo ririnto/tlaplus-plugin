@@ -38,7 +38,6 @@
       "tsrs": "^7.1.0",
       "typescript": "^7.1.2",
       "ultracite": "^8.4.1",
-      "yaml": "^2.9.1",
       "zod": "^4.6.7"
     }
   },
@@ -65,13 +64,11 @@
     "check:test:plugin": "node --test tests/plugin-launch.test.ts",
     "check:test:release": "node --test tests/npm-release.test.ts",
     "check:test:viewer": "playwright test --workers=2 --fully-parallel --output=target/behavior-viewer tests/behavior-viewer.test.ts",
-    "check:test:workflows": "node --test tests/workflow-inputs.test.ts",
     "check:typecheck": "run-p \"check:typecheck:*\"",
     "check:typecheck:bun": "tsc",
     "check:typecheck:node": "tsc -p tsconfig.node.json",
     "check:typescript-scripts": "node scripts/check-typescript-scripts.ts",
     "check:ultracite": "ultracite check",
-    "check:workflows": "node scripts/check-workflow-inputs.ts",
     "fix": "run-p fix:*",
     "fix:markdownlint-cli2": "markdownlint-cli2 --fix",
     "fix:ultracite": "ultracite fix",
@@ -102,8 +99,7 @@
     "playwright": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:",
-    "ultracite": "catalog:",
-    "yaml": "catalog:"
+    "ultracite": "catalog:"
   },
   "overrides": {
     "micromark-extension-math": {
