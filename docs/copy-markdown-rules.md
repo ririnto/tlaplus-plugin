@@ -23,7 +23,3 @@ Run Markdownlint and the two character-rule tests from the project root.
 bun run markdownlint-cli2
 node --test tests/no-box-drawing.test.ts tests/no-em-dash.test.ts
 ```
-
-If the target also enforces TypeScript scripts, copy the [check](../scripts/check-typescript-scripts.ts), its [allowlist](../scripts/typescript-script-allowlist.json) and the `check:typescript-scripts` entry in [package.json](../package.json).
-Run `bun run check:typescript-scripts` from the target project root in a Git checkout.
-For a host that requires a `.cjs` or `.mjs` file, record the exact project-relative path and a nonempty reason in the allowlist.
