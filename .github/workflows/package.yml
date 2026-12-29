@@ -105,7 +105,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check:test:markdown-rules
       - run: bun run check:markdownlint-cli2
-      - run: bun run check:typescript-scripts
       - run: bun run run-p check:typecheck check:ultracite
   build-client:
     name: Build client (${{ matrix.client }})

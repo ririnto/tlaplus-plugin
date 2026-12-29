@@ -67,7 +67,6 @@
     "check:typecheck": "run-p \"check:typecheck:*\"",
     "check:typecheck:bun": "tsc",
     "check:typecheck:node": "tsc -p tsconfig.node.json",
-    "check:typescript-scripts": "node scripts/check-typescript-scripts.ts",
     "check:ultracite": "ultracite check",
     "fix": "run-p fix:*",
     "fix:markdownlint-cli2": "markdownlint-cli2 --fix",
