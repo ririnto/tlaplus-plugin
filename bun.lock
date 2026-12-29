@@ -26,7 +26,6 @@
         "tsrs": "catalog:",
         "typescript": "catalog:",
         "ultracite": "catalog:",
-        "yaml": "catalog:",
       },
     },
     "apps/cli": {
@@ -128,7 +127,6 @@
     "tsrs": "^7.1.0",
     "typescript": "^7.1.2",
     "ultracite": "^8.4.1",
-    "yaml": "^2.9.1",
     "zod": "^4.6.7",
   },
   "packages": {

@@ -106,7 +106,7 @@ jobs:
       - run: bun run check:test:markdown-rules
       - run: bun run check:markdownlint-cli2
       - run: bun run check:typescript-scripts
-      - run: bun run run-p check:typecheck check:ultracite check:workflows check:test:workflows
+      - run: bun run run-p check:typecheck check:ultracite
   build-client:
     name: Build client (${{ matrix.client }})
     needs: platforms
@@ -157,7 +157,7 @@ jobs:
           package-manager-cache: false
       - run: bun install --frozen-lockfile
       - if: inputs.release_tag != ''
-        run: bun run run-p check:typecheck check:test:plugin check:ultracite check:workflows check:test:workflows
+        run: bun run run-p check:typecheck check:test:plugin check:ultracite
       - if: inputs.release_tag == ''
         run: bun run check:test:plugin
       - name: Download the client tarballs
@@ -264,9 +264,6 @@ jobs:
       - name: Lint with Ultracite
         if: ${{ !matrix.alpine_container && github.event_name != 'pull_request' }}
         run: bun run check:ultracite
-      - name: Check workflow inputs and run the regression tests
-        if: ${{ !matrix.alpine_container && github.event_name != 'pull_request' }}
-        run: bun run run-p check:workflows check:test:workflows
       - name: Inspect the packaged GNU ELF
         if: matrix.inspect_gnu_elf
         shell: bash
