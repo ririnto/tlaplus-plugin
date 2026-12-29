@@ -11,8 +11,8 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>21</maven.compiler.release>
         <tla2tools.version>1.8.0</tla2tools.version>
-        <kotlin.version>2.3.21</kotlin.version>
-        <kotest.version>6.2.7</kotest.version>
+        <kotlin.version>2.5.0</kotlin.version>
+        <kotest.version>6.3.0</kotest.version>
     </properties>
 
     <dependencies>
@@ -92,7 +92,7 @@
             <plugin>
                 <groupId>org.graalvm.buildtools</groupId>
                 <artifactId>native-maven-plugin</artifactId>
-                <version>1.1.14</version>
+                <version>1.1.21</version>
                 <configuration>
                     <mainClass>io.github.ririnto.tlaplus.TlaWorkerKt</mainClass>
                     <imageName>${project.build.finalName}</imageName>
