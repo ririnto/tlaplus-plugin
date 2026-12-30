@@ -7,7 +7,7 @@ fail() {
 }
 
 if [ "$#" -ne 3 ]; then
-  fail "Usage: bash scripts/npm-release.sh {prepare|publish|release} <git-tag|main> <artifact-directory>"
+  fail "Usage: bash scripts/npm-release.sh {prepare|preflight|submit|check-module|promote-current|release} <git-tag|main> <artifact-directory>"
 fi
 
 mode=$1
@@ -150,10 +150,12 @@ if ! jq -es --argjson expected "$expected" '. == [$expected]' "$root/npm-release
   fail "Release metadata does not match this checkout, tag and tarball set"
 fi
 
-if [ "$mode" = publish ]; then
-  bash scripts/npm-registry.sh publish "$GITHUB_RUN_ID" "$root" <<<"$expected"
+case "$mode" in
+preflight | submit | check-module | promote-current)
+  bash scripts/npm-registry.sh "$mode" "$GITHUB_RUN_ID" "$root" <<<"$expected"
   exit
-fi
+  ;;
+esac
 if [ "$mode" != release ] || [ "$group" != main ]; then
   fail "Unknown release operation: $mode"
 fi

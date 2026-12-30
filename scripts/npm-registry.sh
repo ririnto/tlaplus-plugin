@@ -25,22 +25,17 @@ if [ "$mode" != check ] && [[ ! $run_id =~ ^[1-9][0-9]*$ ]]; then
   echo "Expected the original publication run ID" >&2
   exit 1
 fi
-if [ "$mode" != check ] && [ "$mode" != check-published ]; then
-  if [ "$GITHUB_REPOSITORY" != ririnto/tlaplus-plugin ] ||
-    [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ] || [ -z "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" ] ||
-    [ -n "${NODE_AUTH_TOKEN:-}${NPM_TOKEN:-}" ]; then
-    echo "Expected GitHub Actions OIDC without a stored npm token" >&2
-    exit 1
-  fi
-  case "$mode:$GITHUB_EVENT_NAME" in
-  publish:push)
+case "$mode" in
+preflight | submit | check-module | promote-current)
+  case "$GITHUB_EVENT_NAME" in
+  push)
     if [ "$GITHUB_RUN_ID" != "$run_id" ] || ! jq -e --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF" \
       '.commit == $sha and "refs/tags/\(.gitTag)" == $ref' <<<"$manifest"; then
       echo "Expected the current tag push" >&2
       exit 1
     fi
     ;;
-  publish:workflow_dispatch)
+  workflow_dispatch)
     if [ "$GITHUB_REF" != refs/heads/main ] || [ "$GITHUB_RUN_ID" != "$run_id" ] ||
       [ "$version" != "${RUNTIME_VERSION:-}" ] ||
       ! jq -e --arg sha "$GITHUB_SHA" '.commit == $sha and .gitTag == null' <<<"$manifest"; then
@@ -48,22 +43,36 @@ if [ "$mode" != check ] && [ "$mode" != check-published ]; then
       exit 1
     fi
     ;;
-  promote:workflow_dispatch)
-    if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ] ||
-      ! jq -e --arg tag "$RELEASE_TAG" '.gitTag == $tag' <<<"$manifest"; then
-      echo "Expected a default-branch promotion of the verified tag" >&2
-      exit 1
-    fi
-    ;;
-  *)
-    echo "Unexpected npm release operation" >&2
-    exit 1
-    ;;
+  *) echo "Unexpected npm release operation" >&2; exit 1 ;;
   esac
+  ;;
+promote)
+  if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ] ||
+    ! jq -e --arg tag "$RELEASE_TAG" '.gitTag == $tag' <<<"$manifest"; then
+    echo "Expected a default-branch promotion of the verified tag" >&2
+    exit 1
+  fi
+  ;;
+check | check-published) ;;
+*) echo "Unexpected npm release operation" >&2; exit 1 ;;
+esac
+case "$mode" in
+submit | promote-current | promote)
+  if [ "$GITHUB_REPOSITORY" != ririnto/tlaplus-plugin ] ||
+    [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ] || [ -z "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" ] ||
+    [ -n "${NODE_AUTH_TOKEN:-}${NPM_TOKEN:-}" ]; then
+    echo "Expected GitHub Actions OIDC without a stored npm token" >&2
+    exit 1
+  fi
   if ! npm --version | grep -Fx 11.21.3; then
     echo "Expected npm 11.21.3 for trusted publishing and dist-tags" >&2
     exit 1
   fi
+  ;;
+esac
+selected=""
+if [ "$mode" = submit ] || [ "$mode" = check-module ]; then
+  selected=$(jq -ec --arg name "${PACKAGE_NAME:-}" '[.packages[] | select(.name == $name)] | select(length == 1) | .[0]' <<<"$manifest")
 fi
 
 read_registry() {
@@ -229,39 +238,50 @@ root_dependencies=$(jq -ec '
     end
 ' <<<"$manifest")
 
-if [ "$(jq -r .gitTag <<<"$manifest")" != null ]; then
-  check_engines
-fi
-if [ "$root_dependencies" != "[]" ]; then
-  check_existing_clients "$(jq -ec --arg version "$version" 'map(select(.value != $version))' <<<"$root_dependencies")"
-fi
-if [ "$mode" = check ]; then
-  check_packages exact
-  exit
-fi
-if [ "$mode" = publish ]; then
-  check_packages publish
-  if [ "$(jq -r .gitTag <<<"$manifest")" = null ]; then
-    engines=$(jq -ec '.packages[:-1][]' <<<"$manifest")
-    publish_missing "$engines" "$3"
-    check_packages current "$engines"
-    publish_missing "$(jq -ec '.packages[-1]' <<<"$manifest")" "$3"
-  elif [ "$root_dependencies" != "[]" ]; then
-    clients=$(jq -c '.packages[] | select(.name != "tlaplus-plugin")' <<<"$manifest")
-    if [ -n "$clients" ]; then
-      publish_missing "$clients" "$3"
-      check_packages current "$clients"
-    fi
-    publish_missing "$(jq -ec '.packages[-1]' <<<"$manifest")" "$3"
-  else
-    publish_missing "$packages" "$3"
+if [ "$mode" != submit ] && [ "$mode" != check-module ]; then
+  if [ "$(jq -r .gitTag <<<"$manifest")" != null ]; then
+    check_engines
+  fi
+  if [ "$root_dependencies" != "[]" ]; then
+    check_existing_clients "$(jq -ec --arg version "$version" 'map(select(.value != $version))' <<<"$root_dependencies")"
   fi
 fi
-
+case "$mode" in
+check)
+  check_packages exact
+  exit
+  ;;
+preflight)
+  check_packages publish
+  exit
+  ;;
+submit)
+  case "$(jq -er .name <<<"$selected")" in
+  @tlaplus-plugin/runtime)
+    check_packages current "$(jq -ec '.packages[:-1][]' <<<"$manifest")"
+    ;;
+  tlaplus-plugin)
+    check_existing_clients "$(jq -ec --arg version "$version" 'map(select(.value != $version))' <<<"$root_dependencies")"
+    clients=$(jq -c '.packages[] | select(.name != "tlaplus-plugin")' <<<"$manifest")
+    if [ -n "$clients" ]; then
+      check_packages current "$clients"
+    fi
+    ;;
+  esac
+  check_packages publish "$selected"
+  publish_missing "$selected" "$3"
+  exit
+  ;;
+check-module)
+  check_packages current "$selected"
+  exit
+  ;;
+esac
 check_packages current
 if [ "$mode" = check-published ]; then
   exit
 fi
+
 bash scripts/check-release-tag.sh <<<"$manifest"
 while IFS= read -r pkg; do
   name=$(jq -er .name <<<"$pkg")

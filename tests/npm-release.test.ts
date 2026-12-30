@@ -74,7 +74,7 @@ const run = async (
   command: string,
   args: string[],
   { cwd, env }: { cwd: string; env: NodeJS.ProcessEnv },
-  status = 0,
+  status: number | null = 0,
   input?: string
 ) => {
   const child = spawn(command, args, {
@@ -88,8 +88,12 @@ const run = async (
     text(child.stderr),
     once(child, "close")
   ]);
-  assert.equal(exit.at(0), status, stdout + stderr);
-  return { stdout, stderr };
+  const code: unknown = exit.at(0);
+  assert.ok(code === null || typeof code === "number");
+  if (status !== null) {
+    assert.equal(code, status, stdout + stderr);
+  }
+  return { stdout, stderr, status: code };
 };
 
 /**
@@ -110,6 +114,63 @@ const realNpm = async (args: string[], cwd: string) => {
   );
   process.stderr.write(stderr);
   return stdout;
+};
+
+const runPublication = async (
+  artifacts: string,
+  engine: boolean,
+  options: { cwd: string; env: NodeJS.ProcessEnv },
+  status: number
+) => {
+  const execute = async (operation: string, name?: string) =>
+    await run(
+      "bash",
+      ["scripts/npm-release.sh", operation, engine ? "main" : tag, artifacts],
+      { ...options, env: { ...options.env, PACKAGE_NAME: name } },
+      null
+    );
+  let result = await execute("preflight");
+  if (result.status === 0) {
+    const release = releaseManifest(
+      readFileSync(
+        path.join(artifacts, "npm-release", "manifest.json"),
+        "utf-8"
+      )
+    );
+    const dependent = engine ? runtime : "tlaplus-plugin";
+    const independent = release.packages.filter(
+      (pkg) => pkg.name !== dependent
+    );
+    const stages = [
+      ...independent.map((pkg) => ["submit", pkg.name] as const),
+      ...independent.map((pkg) => ["check-module", pkg.name] as const),
+      ...(release.packages.some((pkg) => pkg.name === dependent)
+        ? [["submit", dependent] as const, ["check-module", dependent] as const]
+        : []),
+      ["promote-current", undefined] as const
+    ];
+    const advance = async (
+      current: Awaited<ReturnType<typeof execute>>,
+      index: number
+    ): Promise<Awaited<ReturnType<typeof execute>>> => {
+      const stage = stages.at(index);
+      if (current.status !== 0 || stage === undefined) {
+        return current;
+      }
+      const next = await execute(stage[0], stage[1]);
+      return await advance(
+        {
+          ...next,
+          stdout: current.stdout + next.stdout,
+          stderr: current.stderr + next.stderr
+        },
+        index + 1
+      );
+    };
+    result = await advance(result, 0);
+  }
+  assert.equal(result.status, status, result.stdout + result.stderr);
+  return result;
 };
 
 /**
@@ -172,6 +233,9 @@ const runRelease = async (
       status,
       JSON.stringify(manifest)
     );
+  }
+  if (mode === "publish") {
+    return await runPublication(artifacts, engine, options, status);
   }
   return await run(
     "bash",
@@ -920,6 +984,31 @@ await describe(
         calls("npm", "dist-tag", "add").map((call) => call.slice(3, 5)),
         names.map((name) => [`${name}@${version}`, "latest"])
       );
+    });
+
+    await test("submits and checks one runtime module without publishing siblings or the aggregator", async () => {
+      const { calls, invoke, setRegistry } = scenario("runtime");
+      setRegistry(registryState([]));
+      await invoke("preflight");
+      await invoke("submit", 0, { PACKAGE_NAME: engines[0] });
+      await invoke("check-module", 0, { PACKAGE_NAME: engines[0] });
+      assert.deepEqual(
+        calls("npm", "publish").map((call) => call[2]),
+        [`./${enginePaths[0]}`]
+      );
+      await invoke("submit", 5, { PACKAGE_NAME: runtime });
+      assert.equal(calls("npm", "publish").length, 1);
+      await invoke("submit", 42, {
+        PACKAGE_NAME: engines[1],
+        LOST_RECEIPT: engines[1]
+      });
+      await invoke("submit", 0, { PACKAGE_NAME: engines[1] });
+      await invoke("check-module", 0, { PACKAGE_NAME: engines[1] });
+      assert.deepEqual(
+        calls("npm", "publish").map((call) => call[2]),
+        enginePaths.slice(0, 2).map((file) => `./${file}`)
+      );
+      assert.deepEqual(calls("npm", "dist-tag"), []);
     });
 
     await test("refuses a malformed npm stage stub before writing", async () => {
