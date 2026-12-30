@@ -15,3 +15,11 @@ Neither `tlaplus-add-variable` nor `tlaplus-split-action` names an MCP tool.
 Check actual skill calls and consumers before adding commands or aliases.
 Examples alone do not require new interfaces.
 Verify relevant calls through the installed package.
+
+## Checks and guidance
+
+Test observable behavior through actual consumers, commands, or rendered interfaces.
+Remove tests that merely compare fixed source or configuration strings or restate declared inputs.
+Document workflows and non-obvious contracts instead of duplicating values discoverable in code, configuration, or CLI help.
+Keep code self-explanatory and omit redundant comments.
+Preserve mandatory notices, non-obvious safety constraints, and actual security or output contracts.
