@@ -4,7 +4,6 @@ import {
   copyFile,
   cp,
   mkdtemp,
-  readdir,
   rename,
   rm,
   writeFile
@@ -119,7 +118,6 @@ const buildCli = async () => {
 
 const buildMcp = async () => {
   const outdir = path.join(stage, "mcp");
-  const skills = checkout("AgentSkills", ["skills", "LICENSE"]);
   const vscode = checkout("vscode-tlaplus", [
     "resources/knowledgebase",
     "LICENSE"
@@ -129,22 +127,9 @@ const buildMcp = async () => {
     recursive: true
   });
   await cp(path.join(vscode, "LICENSE"), path.join(knowledgebase, "LICENSE"));
-  await cp(path.join(skills, "skills"), path.join(outdir, "skills"), {
+  await cp(path.join(root, "skills"), path.join(outdir, "skills"), {
     recursive: true
   });
-  const skillEntries = await readdir(path.join(outdir, "skills"), {
-    withFileTypes: true
-  });
-  await Promise.all(
-    skillEntries
-      .filter((entry) => entry.isDirectory())
-      .map(async ({ name }) => {
-        await cp(
-          path.join(skills, "LICENSE"),
-          path.join(outdir, "skills", name, "LICENSE")
-        );
-      })
-  );
   await cp(
     path.join(root, "apps/mcp/resources/viewer/behavior.html"),
     path.join(outdir, "behavior.html")

@@ -95,7 +95,9 @@ For example, call `tlaplus_mcp_tlc_check` with the following arguments for the [
 ### Install the editor plugin from a checkout
 
 Claude Code and Cursor run the bundled [`mcp.ts`](mcp.ts) with Node.js 24 or later.
-Codex uses the inline launcher in [`mcp.json`](mcp.json).
+Portable Agent Plugins clients use the bundled launcher in their writable plugin data directory.
+The native Codex fallback retains its inline launcher for older hosts.
+Both plugin formats discover the bundled Agent Skills.
 Both launchers run `npx -y @tlaplus-plugin/mcp` even when an older `tlaplus-mcp` executable is on `PATH`.
 
 From the checkout root, run the command for your editor.

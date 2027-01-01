@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "tlaplus-plugin",
-      "version": "2026.12.16-2",
+      "version": "2027.1.1-1",
       "source": {
         "source": "local",
         "path": "./"

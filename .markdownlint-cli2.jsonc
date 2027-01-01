@@ -30,5 +30,6 @@
     "rules/table-separators.ts"
   ],
   "gitignore": true,
+  "ignores": ["skills/**/*.md"],
   "globs": ["**/*.md"]
 }
