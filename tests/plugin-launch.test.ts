@@ -15,42 +15,27 @@ import { readManifest, readPackageManifest } from "../scripts/manifest.ts";
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 await test("editor plugin manifests and marketplace catalogs share a valid release version", async () => {
-  const { version } = await readPackageManifest(
-    path.join(root, ".claude-plugin/plugin.json")
-  );
+  const { version } = await readPackageManifest(path.join(root, "plugin.json"));
   await execa(process.execPath, ["scripts/release-version.ts", version], {
     cwd: root
   });
-  await Promise.all(
-    [
-      "plugin.json",
-      ".codex-plugin/plugin.json",
-      ".cursor-plugin/plugin.json"
-    ].map(async (file) => {
-      const manifest = await readManifest(path.join(root, file));
-      assert.equal(manifest.version, version, file);
-    })
+  const cursor = await readManifest(
+    path.join(root, ".cursor-plugin/plugin.json")
   );
-  await Promise.all(
-    [".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json"].map(
-      async (file) => {
-        const { plugins } = await readManifest(path.join(root, file));
-        assert.ok(
-          Array.isArray(plugins),
-          `${file} is missing its plugins list`
-        );
-        const entries: unknown[] = plugins;
-        const plugin = entries.find(
-          (entry) =>
-            entry !== null &&
-            typeof entry === "object" &&
-            "name" in entry &&
-            entry.name === "tlaplus-plugin"
-        );
-        assert.partialDeepStrictEqual(plugin, { version }, file);
-      }
-    )
+  assert.equal(cursor.version, version);
+  const { plugins } = await readManifest(
+    path.join(root, ".claude-plugin/marketplace.json")
   );
+  assert.ok(Array.isArray(plugins));
+  const entries: unknown[] = plugins;
+  const plugin = entries.find(
+    (entry) =>
+      entry !== null &&
+      typeof entry === "object" &&
+      "name" in entry &&
+      entry.name === "tlaplus-plugin"
+  );
+  assert.partialDeepStrictEqual(plugin, { version });
   const file = ".cursor-plugin/marketplace.json";
   const { metadata } = await readManifest(path.join(root, file));
   assert.partialDeepStrictEqual(metadata, { version }, file);
@@ -60,26 +45,16 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
   await Promise.all(
     (
       [
-        ["claude", `\${CLAUDE_PLUGIN_ROOT}`],
-        ["portable", `\${PLUGIN_ROOT}`],
-        ["codex", null],
-        ["cursor", `\${CURSOR_PLUGIN_ROOT}`]
+        ["claude", ".mcp.json", `\${CLAUDE_PLUGIN_ROOT}`],
+        ["portable", "mcp.json", `\${PLUGIN_ROOT}`],
+        ["cursor", ".cursor-plugin/plugin.json", `\${CURSOR_PLUGIN_ROOT}`]
       ] as const
-    ).flatMap(([editor, pluginRoot]) =>
+    ).flatMap(([editor, manifest, pluginRoot]) =>
       [false, true].map(async (legacy) => {
         await test(`${editor} launches the scoped package ${legacy ? "with" : "without"} a legacy binary on PATH`, async (context) => {
-          const { mcpServers: source } = await readManifest(
-            path.join(
-              root,
-              editor === "portable"
-                ? "mcp.json"
-                : `.${editor}-plugin/plugin.json`
-            )
+          const { mcpServers: servers } = await readManifest(
+            path.join(root, manifest)
           );
-          const { mcpServers: servers } =
-            typeof source === "string"
-              ? await readManifest(path.resolve(root, source))
-              : { mcpServers: source };
           assert.ok(
             typeof servers === "object" &&
               servers !== null &&
@@ -134,9 +109,7 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
           }
           const { exitCode, stdout, stderr } = await execa(
             server.command === "node" ? process.execPath : server.command,
-            pluginRoot === null
-              ? args
-              : args.map((arg) => arg.replace(pluginRoot, () => root)),
+            args.map((arg) => arg.replace(pluginRoot, () => root)),
             {
               cwd,
               extendEnv: false,
@@ -160,7 +133,7 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
 });
 
 await test(
-  "Codex launcher hangup reaches the npm descendant while client stdin is open",
+  "Shared launcher hangup reaches the npm descendant while client stdin is open",
   { skip: process.platform === "win32" },
   async (context) => {
     const cwd = mkdtempSync(path.join(tmpdir(), "tlaplus hangup "));
@@ -179,9 +152,7 @@ await test(
       '#!/bin/sh\n"$NODE" "$FIXTURE"\nwait\n',
       { mode: 0o755 }
     );
-    const launcher = await readManifest(
-      path.join(root, ".codex-plugin/mcp.json")
-    );
+    const launcher = await readManifest(path.join(root, "mcp.json"));
     assert.ok(typeof launcher.mcpServers === "object" && launcher.mcpServers);
     assert.ok("tlaplus" in launcher.mcpServers);
     const server = launcher.mcpServers.tlaplus;
@@ -189,11 +160,15 @@ await test(
     assert.ok(Array.isArray(server.args));
     const args: unknown[] = server.args;
     assert.ok(args.every((arg) => typeof arg === "string"));
-    const child = spawn(process.execPath, args, {
-      cwd,
-      env: { FIXTURE: fixture, NODE: process.execPath, PATH: cwd },
-      stdio: ["pipe", "pipe", "inherit"]
-    });
+    const child = spawn(
+      process.execPath,
+      args.map((arg) => arg.replace(`\${PLUGIN_ROOT}`, () => root)),
+      {
+        cwd,
+        env: { FIXTURE: fixture, NODE: process.execPath, PATH: cwd },
+        stdio: ["pipe", "pipe", "inherit"]
+      }
+    );
     context.after(() => child.stdin.destroy());
     const output = createInterface({ input: child.stdout });
     context.after(() => {

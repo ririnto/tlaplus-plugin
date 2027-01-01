@@ -1,4 +1,5 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "tlaplus-plugin",
   "owner": {
     "name": "ririnto"
@@ -6,7 +7,7 @@
   "plugins": [
     {
       "name": "tlaplus-plugin",
-      "version": "2027.1.1-1",
+      "version": "2027.1.1-2",
       "source": "./",
       "description": "Parse TLA+ specifications, check models with TLC, and read TLA+ modeling guidance."
     }
