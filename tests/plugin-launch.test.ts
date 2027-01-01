@@ -22,12 +22,14 @@ await test("editor plugin manifests and marketplace catalogs share a valid relea
     cwd: root
   });
   await Promise.all(
-    [".codex-plugin/plugin.json", ".cursor-plugin/plugin.json"].map(
-      async (file) => {
-        const manifest = await readManifest(path.join(root, file));
-        assert.equal(manifest.version, version, file);
-      }
-    )
+    [
+      "plugin.json",
+      ".codex-plugin/plugin.json",
+      ".cursor-plugin/plugin.json"
+    ].map(async (file) => {
+      const manifest = await readManifest(path.join(root, file));
+      assert.equal(manifest.version, version, file);
+    })
   );
   await Promise.all(
     [".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json"].map(
@@ -59,6 +61,7 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
     (
       [
         ["claude", `\${CLAUDE_PLUGIN_ROOT}`],
+        ["portable", `\${PLUGIN_ROOT}`],
         ["codex", null],
         ["cursor", `\${CURSOR_PLUGIN_ROOT}`]
       ] as const
@@ -66,7 +69,12 @@ await describe("editor launchers", { concurrency: 2 }, async () => {
       [false, true].map(async (legacy) => {
         await test(`${editor} launches the scoped package ${legacy ? "with" : "without"} a legacy binary on PATH`, async (context) => {
           const { mcpServers: source } = await readManifest(
-            path.join(root, `.${editor}-plugin/plugin.json`)
+            path.join(
+              root,
+              editor === "portable"
+                ? "mcp.json"
+                : `.${editor}-plugin/plugin.json`
+            )
           );
           const { mcpServers: servers } =
             typeof source === "string"
@@ -171,7 +179,9 @@ await test(
       '#!/bin/sh\n"$NODE" "$FIXTURE"\nwait\n',
       { mode: 0o755 }
     );
-    const launcher = await readManifest(path.join(root, "mcp.json"));
+    const launcher = await readManifest(
+      path.join(root, ".codex-plugin/mcp.json")
+    );
     assert.ok(typeof launcher.mcpServers === "object" && launcher.mcpServers);
     assert.ok("tlaplus" in launcher.mcpServers);
     const server = launcher.mcpServers.tlaplus;

@@ -33,7 +33,7 @@ select_client() {
 bundler='"esbuild(@|")|@esbuild/'
 select_client cli "$bundler" apps/cli packages/runtime/src/sany.ts packages/runtime/src/tlc.ts packages/runtime/src/worker.ts
 select_client mcp "$bundler|\"(@modelcontextprotocol/(server|core)|@opentelemetry/api|zod)(@|\")" \
-  apps/mcp scripts/mcp-resources.json scripts/mcp-licenses.ts
+  apps/mcp skills scripts/mcp-resources.json scripts/mcp-licenses.ts
 
 root_metadata() {
   git show "$1:package.json" | jq -cesS '

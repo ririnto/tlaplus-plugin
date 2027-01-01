@@ -690,6 +690,12 @@ await describe(
             [{ "bun.lock": `${lock}"yaml": "yaml@2.10.0"\n` }, []],
             [{ "bun.lock": `${lock}"zod": "zod@4.4.0"\n` }, ["mcp"]],
             [{ "README.md": "Documentation" }, []],
+            [
+              {
+                "skills/tlaplus-from-source/SKILL.md": "Updated upstream skill"
+              },
+              ["mcp"]
+            ],
             [{ "apps/plugin/src/plugin.ts": "export {};" }, ["root"]],
             [{ "apps/plugin/src/plugin-server.ts": "export {};" }, ["root"]],
             [

@@ -3,10 +3,9 @@
     "tlaplus": {
       "type": "stdio",
       "command": "node",
-      "args": [
-        "-e",
-        "const { spawn } = require('node:child_process');\nconst child = process.platform === 'win32'\n  ? spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', 'npx -y @tlaplus-plugin/mcp'], {\n      stdio: 'inherit',\n      env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' }\n    })\n  : spawn('npx', ['-y', '@tlaplus-plugin/mcp'], { detached: true, stdio: 'inherit' });\n\nconst signals = ['SIGHUP', 'SIGINT', 'SIGTERM'];\nconst forward = (signal) => {\n  if (process.platform === \"win32\") {\n    child.kill(signal);\n  } else if (child.pid !== undefined) {\n    try {\n      process.kill(-child.pid, signal);\n    } catch (error) {\n      if (!(error instanceof Error && \"code\" in error && error.code === \"ESRCH\")) {\n        throw error;\n      }\n    }\n  }\n};\nfor (const signal of signals) {\n  process.on(signal, forward);\n}\nchild.once('error', (error) => console.error(error.message));\nchild.once('close', (code, signal) => {\n  for (const name of signals) {\n    process.removeListener(name, forward);\n  }\n  if (signal !== null && process.platform !== 'win32') {\n    process.kill(process.pid, signal);\n  } else {\n    process.exitCode = code ?? 1;\n  }\n});"
-      ]
+      "args": ["${PLUGIN_ROOT}/mcp.ts"],
+      "cwd": "${PLUGIN_DATA}"
     }
-  }
+  },
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
 }
